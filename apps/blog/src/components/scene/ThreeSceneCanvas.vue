@@ -39,6 +39,10 @@ import {
   shouldSkipSceneFrame,
   type AdaptivePixelRatio,
 } from "@/components/scene/scene-frame-budget";
+import {
+  createSceneRenderLoop,
+  type SceneRenderLoop,
+} from "@/components/scene/scene-render-loop";
 import { getSceneThemeActivity } from "@/components/scene/scene-theme-activity";
 import {
   resolveSceneWarpPulse,
@@ -173,7 +177,7 @@ let homeCardFlight: HomeCardFlight | null = null;
 let homeFlightLoading = false;
 const homeDock = { progress: 0 };
 let controls: TrackballControls | null = null;
-let animationFrameId: number | null = null;
+let sceneLoop: SceneRenderLoop | null = null;
 let sceneTimer: THREE.Timer | null = null;
 let circleTexture: THREE.CanvasTexture | null = null;
 let reducedMotionQuery: MediaQueryList | null = null;
@@ -519,6 +523,20 @@ function handleResize() {
   // homeBackdropGlyph?.updateViewport({ height, width });
   updateGeometryTransform();
   updateWorksOrbitCards();
+  sceneLoop?.requestRender();
+}
+
+function shouldContinueSceneLoop() {
+  return (
+    !prefersReducedMotion ||
+    store.isFocusing ||
+    Boolean(worksOrbitCards?.isInteracting()) ||
+    Boolean(homeCardFlight?.isInteracting())
+  );
+}
+
+function handleVisibilityChange() {
+  sceneLoop?.handleVisibilityChange();
 }
 
 function handleReducedMotionChange(event: MediaQueryListEvent) {
@@ -532,6 +550,7 @@ function handleReducedMotionChange(event: MediaQueryListEvent) {
   updateBlogDock(true);
   updateGeometryTransform(true);
   updateWorksOrbitCards();
+  sceneLoop?.syncMotion();
 }
 
 function updateWorksOrbitCards(elapsed = 0, delta = 0) {
@@ -654,6 +673,7 @@ async function ensureHomeCardFlight() {
         if (sceneDisposed) return;
         homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
         homeFlightReady.value = true;
+        sceneLoop?.requestRender();
       },
       onError: (error) => { console.error("Home card assets failed to load", error); },
     });
@@ -719,6 +739,9 @@ function handlePointerMove(event: PointerEvent) {
   if (worksOrbitCards?.isInteracting()) {
     event.stopPropagation();
     worksOrbitCards.drag(pointer);
+  }
+  if (prefersReducedMotion && (store.mode === "works" || homeFlightVisible.value)) {
+    sceneLoop?.requestRender();
   }
 }
 
@@ -811,6 +834,7 @@ function handleCanvasPointerDown(event: PointerEvent) {
     homeCardScale.value = 1;
     setHomeWheelListening(true);
     if (event.currentTarget instanceof HTMLCanvasElement) event.currentTarget.setPointerCapture(event.pointerId);
+    sceneLoop?.syncMotion();
     return;
   }
   raycaster.setFromCamera(pointer, threeScene.camera);
@@ -837,6 +861,7 @@ function handleCanvasPointerDown(event: PointerEvent) {
       worksOrbitCards?.beginDrag(worksCardHit, pointer);
       cardHovered.value = true;
       cardGrabActive.value = true;
+      sceneLoop?.syncMotion();
     }
     if (action === "activate-card" && worksActionHit) {
       event.stopPropagation();
@@ -960,6 +985,7 @@ onMounted(async () => {
   updateGeometryTransform(true);
 
   window.addEventListener("resize", handleResize);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   container.value.addEventListener("pointermove", handlePointerMove);
   canvasRef.value.addEventListener("pointerdown", handleCanvasPointerDown);
   canvasRef.value.addEventListener("pointerup", releaseCardInteraction);
@@ -981,7 +1007,10 @@ onMounted(async () => {
 
   updateBlogDock(true);
   void document.fonts?.ready.then(() => {
-    if (!sceneDisposed) measureBlogDock();
+    if (!sceneDisposed) {
+      measureBlogDock();
+      sceneLoop?.requestRender();
+    }
   });
   sceneTimer = new THREE.Timer();
   sceneTimer.connect(document);
@@ -992,7 +1021,6 @@ onMounted(async () => {
     const now = (timestamp ?? performance.now()) / 1000;
     const frameInterval = getSceneFrameInterval(now);
     if (shouldSkipSceneFrame(now, lastRenderedAt, frameInterval)) {
-      animationFrameId = requestAnimationFrame(tick);
       return;
     }
     lastRenderedAt = now;
@@ -1133,14 +1161,22 @@ onMounted(async () => {
           : geometryHovered.value
             ? NIGHT_GEOMETRY_HOVER_COLOR
             : NIGHT_GEOMETRY_IDLE_COLOR;
-      activeColorGeometry.lerpColor(targetColor, 0.1);
+      activeColorGeometry.lerpColor(targetColor, prefersReducedMotion ? 1 : 0.1);
     }
 
     renderSceneFrame();
-    animationFrameId = requestAnimationFrame(tick);
   }
 
-  tick();
+  sceneLoop = createSceneRenderLoop({
+    isHidden: () => document.hidden,
+    shouldContinue: shouldContinueSceneLoop,
+    onTick: tick,
+    onResume: () => {
+      sceneTimer?.reset();
+      lastRenderedAt = null;
+    },
+  });
+  sceneLoop.start();
 });
 
 watch(
@@ -1159,6 +1195,7 @@ watch(
     }
     applyThemeGeometryState(theme.value);
     updateWorksOrbitCards();
+    sceneLoop?.requestRender();
   },
 );
 watch(
@@ -1167,6 +1204,7 @@ watch(
     if (isCalmRoute.value) calmRouteSince = performance.now() / 1000;
     adaptivePixelRatio?.noteContextChange();
     handleRouteWarp(fromRouteName, toRouteName);
+    sceneLoop?.requestRender();
   },
 );
 watch(
@@ -1179,6 +1217,7 @@ watch(
     homeCardGrabActive.value = false;
     geometryHovered.value = false;
     clearSceneMagneticPointerTarget();
+    sceneLoop?.requestRender();
   },
 );
 watch(
@@ -1192,6 +1231,7 @@ watch(
     worksOrbitCards?.setHovered(null);
     applyThemeGeometryState(theme.value);
     updateWorksOrbitCards();
+    sceneLoop?.requestRender();
   },
 );
 watch(
@@ -1205,6 +1245,8 @@ watch(
     applyThemeGeometryState(theme.value);
     updateGeometryTransform();
     updateWorksOrbitCards();
+    sceneLoop?.syncMotion();
+    sceneLoop?.requestRender();
   },
 );
 watch(theme, (nextTheme) => {
@@ -1224,6 +1266,7 @@ watch(theme, (nextTheme) => {
   worksOrbitCards?.setTheme(nextTheme);
   updateGeometryTransform(true);
   updateWorksOrbitCards();
+  sceneLoop?.requestRender();
 });
 
 onBeforeUnmount(() => {
@@ -1234,8 +1277,10 @@ onBeforeUnmount(() => {
   homeCardFlight = null;
   warpPulses = [];
   clearSceneMagneticPointerTarget();
-  if (animationFrameId) cancelAnimationFrame(animationFrameId);
+  sceneLoop?.dispose();
+  sceneLoop = null;
   window.removeEventListener("resize", handleResize);
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
   setHomeWheelListening(false);
   if (container.value) container.value.removeEventListener("pointermove", handlePointerMove);
   if (canvasRef.value) canvasRef.value.removeEventListener("pointerdown", handleCanvasPointerDown);

@@ -2,6 +2,7 @@ import { mkdir, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { buildSiteContent } from "./content/build-site-content.js";
+import { buildRobotsTxt, buildRssXml, buildSitemapXml } from "./content/seo-artifacts.js";
 import { resolveBlogPaths, type BlogPathOverrides } from "./paths.js";
 
 export interface GenerateContentOptions extends BlogPathOverrides {
@@ -45,6 +46,15 @@ export async function generateContent(options: GenerateContentOptions = {}): Pro
     errors: siteContent.renderDiagnostics,
   });
   await writeJson(path.join(paths.publicRoot, "post-index.json"), siteContent.postIndex);
+  await writeText(path.join(paths.publicRoot, "robots.txt"), buildRobotsTxt({ siteBasePath }));
+  await writeText(
+    path.join(paths.publicRoot, "sitemap.xml"),
+    buildSitemapXml(siteContent.postIndex, { siteBasePath }),
+  );
+  await writeText(
+    path.join(paths.publicRoot, "rss.xml"),
+    buildRssXml(siteContent.postIndex, { siteBasePath }),
+  );
   await rm(path.join(paths.generatedRoot, "post-index.json"), { force: true });
   await writeJson(path.join(paths.generatedRoot, "author.json"), siteContent.author);
   await writeJson(path.join(paths.generatedRoot, "friends.json"), siteContent.friendLinks);
@@ -67,6 +77,11 @@ export async function generateContent(options: GenerateContentOptions = {}): Pro
 async function writeJson(filePath: string, value: unknown) {
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+}
+
+async function writeText(filePath: string, value: string) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, value, "utf8");
 }
 
 async function pruneUnusedRemoteAssets(publicRoot: string, siteContent: unknown) {

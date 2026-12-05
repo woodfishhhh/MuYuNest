@@ -15,14 +15,18 @@ concurrency:
   group: vue-three-blog-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   contract:
     name: API contract generation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -40,12 +44,13 @@ jobs:
 
   api:
     name: Go API
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: services/api
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
           go-version-file: services/api/go.mod
@@ -57,17 +62,28 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Lint
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: services/api
       - name: Test with race detector
         run: go test -race -cover ./...
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Build container
-        run: docker build -t muyu-api:test .
+        uses: docker/build-push-action@v7
+        with:
+          context: services/api
+          file: services/api/Dockerfile
+          push: false
+          tags: muyu-api:test
+          cache-from: type=gha,scope=muyu-api-test
+          cache-to: type=gha,mode=max,scope=muyu-api-test
 
   verify-and-build:
     name: Verify and build
-    runs-on: ubuntu-latest
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -101,10 +117,13 @@ jobs:
           path: |
             apps/blog/src/generated
             apps/blog/public/post-index.json
+            apps/blog/public/robots.txt
+            apps/blog/public/sitemap.xml
+            apps/blog/public/rss.xml
             apps/blog/public/content-assets
             apps/blog/public/imported-assets
             apps/blog/public/remote-assets
-          key: content-gen-v1-${{ hashFiles('package.json', 'pnpm-workspace.yaml', 'apps/blog/package.json', 'apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'apps/blog/content/source/blog/source/_data/**', 'apps/blog/content/source/blog/_config.yml', 'packages/content-tools/src/**', 'packages/content-tools/package.json', 'pnpm-lock.yaml') }}
+          key: content-gen-v2-${{ hashFiles('package.json', 'pnpm-workspace.yaml', 'apps/blog/package.json', 'apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'apps/blog/content/source/blog/source/_data/**', 'apps/blog/content/source/blog/_config.yml', 'packages/content-tools/src/**', 'packages/content-tools/package.json', 'pnpm-lock.yaml') }}
 
       - name: Generate content
         if: steps.content-cache.outputs.cache-hit != 'true'
@@ -132,7 +151,7 @@ jobs:
           pnpm -F @woodfish-nest/blog-web verify:dist --base-path /next/
 
       - name: Upload Vue preview artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: blog-web-dist
           path: apps/blog-web/dist
@@ -147,7 +166,7 @@ jobs:
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: blog-dist
           path: apps/blog/dist
@@ -159,9 +178,9 @@ jobs:
     name: Deploy to VPS
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [contract, api, verify-and-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       VITE_BASE_PATH: /
       DEPLOY_URL: https://blog.woodfish.site/
       RELEASE_SHA: ${{ github.sha }}
@@ -171,7 +190,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Download blog dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: blog-dist
           path: apps/blog/dist
@@ -181,6 +200,9 @@ jobs:
           test -f apps/blog/dist/index.html
           test -f apps/blog/dist/sw.js
           test -f apps/blog/dist/manifest.webmanifest
+          test -f apps/blog/dist/robots.txt
+          test -f apps/blog/dist/sitemap.xml
+          test -f apps/blog/dist/rss.xml
           test -d apps/blog/dist/assets
           test "$(cat apps/blog/dist/REVISION)" = "$RELEASE_SHA"
           (cd apps/blog/dist && sha256sum --strict --check --quiet release.manifest.sha256)

@@ -2,10 +2,11 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>WoodFishNest | 木鱼的鱼窝</title>
     <link rel="icon" href="%BASE_URL%favicon.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%favicon.png" />
+    <link rel="alternate" type="application/rss+xml" title="WoodFishNest | 木鱼的鱼窝 RSS" href="%BASE_URL%rss.xml" />
     <meta name="description" content="木鱼的鱼窝 | Vue-powered immersive 3D blog experience" />
     <meta name="theme-color" content="#050510" />
     <meta name="travellings" content="https://www.travellings.cn/go.html" />
@@ -32,6 +33,8 @@
         catch { /* Storage can be disabled; the default theme remains usable. */ }
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme === "day" ? "light" : "dark";
+        const themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.setAttribute("content", theme === "day" ? "#fafaf7" : "#050510");
       })();
     </script>
   </head>

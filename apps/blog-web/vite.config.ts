@@ -24,7 +24,15 @@ export default defineConfig({
       navigateFallback: `${base}index.html`,
       globPatterns: ["index.html", "**/*.{js,css,svg,png,jpg,webp,ico,woff,woff2}"],
       globIgnores: ["content/**/*", "content-assets/**/*", "imported-assets/**/*", "remote-assets/**/*", "**/*.webp"],
-      navigateFallbackDenylist: [/\/analytics(?:[/?]|$)/i, /\/api\//i, /\/articles\//i, /\/post-index\.json$/i],
+      navigateFallbackDenylist: [
+        /\/analytics(?:[/?]|$)/i,
+        /\/api\//i,
+        /\/articles\//i,
+        /\/post-index\.json$/i,
+        /\/robots\.txt$/i,
+        /\/sitemap\.xml$/i,
+        /\/rss\.xml$/i,
+      ],
       runtimeCaching: [
         { urlPattern: /\/(?:analytics(?:[/?]|$)|api\/)/i, handler: "NetworkOnly" },
         {

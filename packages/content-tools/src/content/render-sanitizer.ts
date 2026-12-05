@@ -157,6 +157,23 @@ export function sanitizeRenderedFragment(html: string): string {
   return root.innerHTML;
 }
 
+function mergeBlankLinkRel(existing: string | null): string {
+  const tokens = (existing ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const seen = new Set(tokens.map((token) => token.toLowerCase()));
+  if (!seen.has("noopener")) {
+    tokens.push("noopener");
+    seen.add("noopener");
+  }
+  if (!seen.has("noreferrer")) {
+    tokens.push("noreferrer");
+    seen.add("noreferrer");
+  }
+  return tokens.join(" ");
+}
+
 export function sanitizeArticleHtml(rawHtml: string) {
   // ─────────────────────────────────────────────────────────────────────────────
   // XSS 防护：构建时用 DOMPurify 消毒生成的 HTML
@@ -169,7 +186,8 @@ export function sanitizeArticleHtml(rawHtml: string) {
   // 这样即使 Markdown 里有人埋了 <script> 或 <img onerror=...>
   // 也会在构建时被清除，不会进入最终产物的 JSON 文件。
   // ─────────────────────────────────────────────────────────────────────────────
-  return DOMPurify.sanitize(rawHtml, {
+  const root = DOMPurify.sanitize(rawHtml, {
+    RETURN_DOM: true,
     ALLOWED_TAGS: [
       "h1",
       "h2",
@@ -225,5 +243,13 @@ export function sanitizeArticleHtml(rawHtml: string) {
       "rowspan",
     ],
     ALLOW_DATA_ATTR: false,
-  });
+  }) as HTMLElement;
+
+  for (const link of root.querySelectorAll("a[target]")) {
+    if (link.getAttribute("target")?.trim().toLowerCase() === "_blank") {
+      link.setAttribute("rel", mergeBlankLinkRel(link.getAttribute("rel")));
+    }
+  }
+
+  return root.innerHTML;
 }

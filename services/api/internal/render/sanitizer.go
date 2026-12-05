@@ -18,6 +18,23 @@ var articleURI = regexp.MustCompile(`(?i)^(?:(?:(?:f|ht)tps?|mailto|tel|callto|s
 var attrURIWhitespace = regexp.MustCompile(`[\x{0000}-\x{0020}\x{00a0}\x{1680}\x{180e}\x{2000}-\x{2029}\x{205f}\x{3000}]`)
 var articleARIA = regexp.MustCompile(`(?i)^aria-[\w-]+$`)
 
+func mergeBlankLinkRel(existing string) string {
+	tokens := strings.Fields(existing)
+	seen := make(map[string]bool, len(tokens)+2)
+	for _, token := range tokens {
+		seen[strings.ToLower(token)] = true
+	}
+	if !seen["noopener"] {
+		tokens = append(tokens, "noopener")
+		seen["noopener"] = true
+	}
+	if !seen["noreferrer"] {
+		tokens = append(tokens, "noreferrer")
+		seen["noreferrer"] = true
+	}
+	return strings.Join(tokens, " ")
+}
+
 func SanitizeArticleHTML(raw string) (string, error) {
 	nodes, err := html.ParseFragment(strings.NewReader(raw), &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
 	if err != nil {
@@ -27,6 +44,8 @@ func SanitizeArticleHTML(raw string) (string, error) {
 	var filter func(*html.Node)
 	filter = func(node *html.Node) {
 		attrs := node.Attr[:0]
+		isBlankAnchor := false
+		relIndex := -1
 		for _, attr := range node.Attr {
 			attr.Val = strings.TrimFunc(attr.Val, func(r rune) bool { return jsWhitespace.MatchString(string(r)) })
 			if attr.Key == "id" && clobberedArticleIDs[attr.Val] {
@@ -40,7 +59,22 @@ func SanitizeArticleHTML(raw string) (string, error) {
 			safe := attr.Key == "alt" || attr.Key == "class" || attr.Key == "id" || attr.Key == "title"
 			dataImage := node.Data == "img" && (attr.Key == "src" || attr.Key == "href") && strings.HasPrefix(attr.Val, "data:")
 			if safe || dataImage || attr.Val == "" || articleURI.MatchString(attrURIWhitespace.ReplaceAllString(attr.Val, "")) {
+				if node.Type == html.ElementNode && node.Data == "a" {
+					if attr.Key == "target" && strings.EqualFold(attr.Val, "_blank") {
+						isBlankAnchor = true
+					}
+					if attr.Key == "rel" {
+						relIndex = len(attrs)
+					}
+				}
 				attrs = append(attrs, attr)
+			}
+		}
+		if isBlankAnchor {
+			if relIndex >= 0 {
+				attrs[relIndex].Val = mergeBlankLinkRel(attrs[relIndex].Val)
+			} else {
+				attrs = append(attrs, html.Attribute{Key: "rel", Val: "noopener noreferrer"})
 			}
 		}
 		node.Attr = attrs

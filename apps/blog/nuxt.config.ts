@@ -61,13 +61,6 @@ export default defineNuxtConfig({
               id.includes("/node_modules/pinia/")
             )
               return "vue-vendor";
-            if (
-              id.includes("/node_modules/highlight.js/") ||
-              id.includes("/node_modules/markdown-it/") ||
-              id.includes("/node_modules/markdown-it-anchor/") ||
-              id.includes("/node_modules/github-slugger/")
-            )
-              return "content-vendor";
           },
         },
       },
@@ -97,9 +90,11 @@ export default defineNuxtConfig({
     layoutTransition: false,
 
     head: {
+      htmlAttrs: {
+        lang: "zh-CN",
+      },
       charset: "utf-8",
-      viewport:
-        "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover",
+      viewport: "width=device-width, initial-scale=1.0, viewport-fit=cover",
       link: [
         {
           rel: "icon",
@@ -109,6 +104,12 @@ export default defineNuxtConfig({
         {
           rel: "apple-touch-icon",
           href: `${process.env.NUXT_APP_BASE_URL || "/"}favicon.png`,
+        },
+        {
+          rel: "alternate",
+          type: "application/rss+xml",
+          title: "WoodFishNest | 木鱼的鱼窝 RSS",
+          href: `${process.env.NUXT_APP_BASE_URL || "/"}rss.xml`,
         },
       ],
       meta: [
@@ -162,6 +163,8 @@ export default defineNuxtConfig({
   const root = document.documentElement;
   root.dataset.theme = nextTheme;
   root.style.colorScheme = nextTheme === "day" ? "light" : "dark";
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.setAttribute("content", nextTheme === "day" ? "#fafaf7" : "#050510");
 })();`,
           tagPosition: "head",
         },
@@ -199,7 +202,16 @@ export default defineNuxtConfig({
         // Photo cards load on demand, including during service-worker installation.
         "**/*.webp",
       ],
-      navigateFallbackDenylist: [/\/next(?:[/?]|$)/i, /\/analytics(?:[/?]|$)/i, /\/api\//i, /\/articles\//i, /\/post-index\.json$/i],
+      navigateFallbackDenylist: [
+        /\/next(?:[/?]|$)/i,
+        /\/analytics(?:[/?]|$)/i,
+        /\/api\//i,
+        /\/articles\//i,
+        /\/post-index\.json$/i,
+        /\/robots\.txt$/i,
+        /\/sitemap\.xml$/i,
+        /\/rss\.xml$/i,
+      ],
       runtimeCaching: [
         {
           // The parallel Vue app owns its document and worker under /next/.

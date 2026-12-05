@@ -35,6 +35,7 @@ for (const [name, raw] of Object.entries({
   scripts: '<p>before<script>alert(1)</script><style>body{}</style>after</p>',
   attributes: '<p id="ok" class="x" style="color:red" onclick="evil()" data-x="a" aria-label=" test " aria-foo="x" role="note">text</p>',
   links: '<a href="javascript:alert(1)" target="_blank">bad</a><a href="https://x.test/a b" rel="tag">space</a><a href="#part">part</a>',
+  blankLinks: '<a href="https://example.com" target="_blank">bare</a><a href="https://example.com" target="_blank" rel="nofollow">nofollow</a><a href="https://example.com" target="_blank" rel="noopener external">partial</a><a href="https://example.com" target="_BLANK" rel="noreferrer noopener">both</a><a href="https://example.com" target="_self">self</a>',
   protocols: '<a href="java&#10;script:alert(1)">bad</a><a href="data:text/html,x">data</a><a href="mailto:x@y.test">mail</a><a href="tel:123">tel</a><a href="matrix:a">matrix</a>',
   images: '<img src="data:image/svg+xml;base64,PHN2Zz4=" onerror="alert(1)" alt="img" loading="lazy" decoding="async" width="100" height="20">',
   emptyURLs: '<a href="">empty</a><img src=""><div href="javascript:x" src="https://x.test" width="javascript:x">x</div>',

@@ -40,6 +40,9 @@ src/components.d.ts
 # Generated content and localized assets
 src/generated/
 public/post-index.json
+apps/blog/public/robots.txt
+apps/blog/public/sitemap.xml
+apps/blog/public/rss.xml
 public/content-assets/
 public/imported-assets/
 public/remote-assets/

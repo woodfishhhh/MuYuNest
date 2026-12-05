@@ -29,6 +29,7 @@ const sceneState = {
   elapsed: 0,
   render: vi.fn(),
   setWarpIntensity: vi.fn(),
+  timerReset: vi.fn(),
 };
 
 function createTransformGroup() {
@@ -130,6 +131,9 @@ function installSceneMocks(
       }
       getElapsed() {
         return sceneState.elapsed;
+      }
+      reset() {
+        sceneState.timerReset();
       }
       update() {}
     },
@@ -282,12 +286,24 @@ function installSceneMocks(
 
 /** Replaces requestAnimationFrame so each test decides when frames run. */
 function installFrameQueue() {
-  const pending: FrameRequestCallback[] = [];
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => pending.push(callback));
-  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const pending = new Map<number, FrameRequestCallback>();
+  let nextId = 1;
+  const cancelFrame = vi.fn((id: number) => {
+    pending.delete(id);
+  });
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = nextId++;
+    pending.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", cancelFrame);
   return {
+    cancelFrame,
+    pendingCount: () => pending.size,
     step(timestampMs: number) {
-      pending.splice(0).forEach((callback) => callback(timestampMs));
+      const batch = [...pending.values()];
+      pending.clear();
+      batch.forEach((callback) => callback(timestampMs));
     },
   };
 }
@@ -504,5 +520,88 @@ describe("ThreeSceneCanvas lifecycle", () => {
 
     expect(sceneState.controlDispose).toHaveBeenCalledTimes(1);
     expect(errorHandler).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it("pauses rendering when the document is hidden and resets the timer on resume", async () => {
+    const frames = installFrameQueue();
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    installSceneMocks(controlsModule);
+    let hidden = false;
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden,
+    });
+
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      controlsModule.resolve({ TrackballControls: MockTrackballControls });
+      await flushPromises();
+      expect(frames.pendingCount()).toBe(1);
+
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(frames.cancelFrame).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+
+      sceneState.render.mockClear();
+      frames.step(performance.now());
+      expect(sceneState.render).not.toHaveBeenCalled();
+
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(sceneState.timerReset).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(1);
+
+      frames.step(performance.now());
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+    } finally {
+      wrapper.unmount();
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    }
+  }, 15_000);
+
+  it("stops idle rAF loops under prefers-reduced-motion and redraws once on resize or theme switch", async () => {
+    const frames = installFrameQueue();
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    const { theme } = installSceneMocks(controlsModule);
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      controlsModule.resolve({ TrackballControls: MockTrackballControls });
+      await flushPromises();
+
+      // Initial static frame rendered once, with zero continuous rAF scheduled.
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+
+      sceneState.render.mockClear();
+      window.dispatchEvent(new Event("resize"));
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(performance.now());
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+
+      sceneState.render.mockClear();
+      theme.value = "day";
+      await nextTick();
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(performance.now());
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
   }, 15_000);
 });

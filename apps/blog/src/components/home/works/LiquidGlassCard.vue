@@ -13,14 +13,41 @@ interface LiquidGlRenderer {
 // syncWith() helper does, and only tick while a lens is on a visible panel.
 const visibleLenses = new Set<symbol>();
 let lensFrameId: number | null = null;
+let clearFrameId: number | null = null;
+let pendingClearRender = false;
+let mountedCardCount = 0;
 
 function getLiquidRenderer() {
   return (window as Window & { __liquidGLRenderer__?: LiquidGlRenderer }).__liquidGLRenderer__ ?? null;
 }
 
+function cancelLensFrames() {
+  if (lensFrameId !== null) {
+    cancelAnimationFrame(lensFrameId);
+    lensFrameId = null;
+  }
+  if (clearFrameId !== null) {
+    cancelAnimationFrame(clearFrameId);
+    clearFrameId = null;
+  }
+}
+
 function renderLensFrame() {
+  lensFrameId = null;
+  if (document.hidden || visibleLenses.size === 0) return;
   getLiquidRenderer()?.render();
   lensFrameId = requestAnimationFrame(renderLensFrame);
+}
+
+function scheduleClearFrame() {
+  if (clearFrameId !== null) return;
+  clearFrameId = requestAnimationFrame(() => {
+    clearFrameId = null;
+    if (!document.hidden && visibleLenses.size === 0) {
+      pendingClearRender = false;
+      getLiquidRenderer()?.render();
+    }
+  });
 }
 
 function syncLensTicker() {
@@ -32,16 +59,49 @@ function syncLensTicker() {
     renderer.useExternalTicker = true;
   }
 
+  if (document.hidden) {
+    if (lensFrameId !== null && visibleLenses.size === 0) {
+      pendingClearRender = true;
+    }
+    cancelLensFrames();
+    return;
+  }
+
   if (visibleLenses.size > 0) {
+    pendingClearRender = false;
+    if (clearFrameId !== null) {
+      cancelAnimationFrame(clearFrameId);
+      clearFrameId = null;
+    }
     lensFrameId ??= requestAnimationFrame(renderLensFrame);
-  } else if (lensFrameId !== null) {
-    cancelAnimationFrame(lensFrameId);
+  } else if (lensFrameId !== null || pendingClearRender) {
+    if (lensFrameId !== null) {
+      cancelAnimationFrame(lensFrameId);
+      lensFrameId = null;
+    }
     // The hidden panel's lenses measure zero now; one last frame clears them
     // from the shared overlay canvas instead of freezing them on screen.
-    lensFrameId = null;
-    requestAnimationFrame(() => {
-      if (visibleLenses.size === 0) getLiquidRenderer()?.render();
-    });
+    pendingClearRender = true;
+    scheduleClearFrame();
+  }
+}
+
+function handleDocumentVisibilityChange() {
+  syncLensTicker();
+}
+
+function acquireVisibilityListener() {
+  if (mountedCardCount === 0 && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleDocumentVisibilityChange);
+  }
+  mountedCardCount += 1;
+}
+
+function releaseVisibilityListener() {
+  if (mountedCardCount <= 0) return;
+  mountedCardCount -= 1;
+  if (mountedCardCount === 0 && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleDocumentVisibilityChange);
   }
 }
 </script>
@@ -174,8 +234,12 @@ async function initializeWebGL() {
 }
 
 function syncLensActivity() {
+  const hadVisibleLenses = visibleLenses.size > 0;
   if (webglInitialized && props.active && !unmounted) visibleLenses.add(lensTicket);
   else visibleLenses.delete(lensTicket);
+  if (hadVisibleLenses && visibleLenses.size === 0) {
+    pendingClearRender = true;
+  }
   syncLensTicker();
 }
 
@@ -189,6 +253,7 @@ function scheduleInitialization() {
 }
 
 onMounted(() => {
+  acquireVisibilityListener();
   scheduleInitialization();
 
   if (typeof ResizeObserver !== "undefined" && root.value) {
@@ -201,6 +266,7 @@ onUnmounted(() => {
   unmounted = true;
   if (initializationTimer !== null) window.clearTimeout(initializationTimer);
   resizeObserver?.disconnect();
+  releaseVisibilityListener();
   syncLensActivity();
 });
 </script>

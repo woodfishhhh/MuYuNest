@@ -177,4 +177,61 @@ describe("LiquidGlassCard", () => {
     expect(wrapper.attributes("data-liquid-gl-state")).toBe("fallback");
     expect(liquidGLMock).not.toHaveBeenCalled();
   });
+
+  it("pauses lensFrameId when document is hidden and resumes when visible with active lenses", async () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 1;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.set(nextFrame, callback);
+      return nextFrame++;
+    });
+    const cancelFrame = vi.fn((id: number) => frames.delete(id));
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    const runFrames = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        const pending = [...frames.entries()];
+        frames.clear();
+        pending.forEach(([, callback]) => callback(performance.now()));
+      }
+    };
+
+    let hidden = false;
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden,
+    });
+
+    const renderer = { _rafId: null as number | null, useExternalTicker: true, render: vi.fn() };
+    liquidGLMock.mockImplementation(() => {
+      Object.assign(window, { __liquidGLRenderer__: renderer });
+    });
+
+    const wrapper = mount(LiquidGlassCard, { props: { active: true }, slots: { default: "Glass" } });
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      await flushPromises();
+      expect(frames.size).toBe(1);
+
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(cancelFrame).toHaveBeenCalled();
+      expect(frames.size).toBe(0);
+
+      renderer.render.mockClear();
+      runFrames(3);
+      expect(renderer.render).not.toHaveBeenCalled();
+
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(frames.size).toBe(1);
+      runFrames(2);
+      expect(renderer.render).toHaveBeenCalledTimes(2);
+    } finally {
+      wrapper.unmount();
+      runFrames(1);
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      Reflect.deleteProperty(window, "__liquidGLRenderer__");
+      liquidGLMock.mockReset();
+    }
+  });
 });

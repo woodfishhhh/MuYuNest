@@ -5,6 +5,10 @@ export type ThemeMode = "night" | "day";
 const THEME_STORAGE_KEY = "vuecubeblog-theme";
 const DEFAULT_THEME: ThemeMode = "night";
 const THEME_SET = new Set<ThemeMode>(["night", "day"]);
+const THEME_COLORS: Record<ThemeMode, string> = {
+  day: "#fafaf7",
+  night: "#050510",
+};
 
 const theme = ref<ThemeMode>(DEFAULT_THEME);
 const initialDatasetTheme =
@@ -41,12 +45,21 @@ function safeSetStoredTheme(nextTheme: ThemeMode) {
   }
 }
 
+function syncThemeColorMeta(nextTheme: ThemeMode) {
+  if (typeof document === "undefined") return;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content", THEME_COLORS[nextTheme]);
+  }
+}
+
 function applyTheme(nextTheme: ThemeMode) {
   theme.value = nextTheme;
   const root = getRoot();
   if (!root) return;
   root.dataset.theme = nextTheme;
   root.style.colorScheme = nextTheme === "day" ? "light" : "dark";
+  syncThemeColorMeta(nextTheme);
 }
 
 function initializeTheme() {

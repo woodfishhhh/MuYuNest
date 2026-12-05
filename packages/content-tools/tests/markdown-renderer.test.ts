@@ -123,4 +123,28 @@ describe("article Markdown renderer", () => {
     );
     expect(hostileFragment).toContain("color:#fff");
   });
+
+  it("enforces rel='noopener noreferrer' on target='_blank' anchors while preserving existing safe tokens", () => {
+    const bare = sanitizeArticleHtml('<a href="https://example.com" target="_blank">docs</a>');
+    expect(bare).toContain('target="_blank"');
+    expect(bare).toContain('rel="noopener noreferrer"');
+
+    const withNofollow = sanitizeArticleHtml(
+      '<a href="https://example.com" target="_blank" rel="nofollow external">ext</a>',
+    );
+    expect(withNofollow).toContain('rel="nofollow external noopener noreferrer"');
+
+    const partial = sanitizeArticleHtml(
+      '<a href="https://example.com" target="_BLANK" rel="noopener ugc">ugc</a>',
+    );
+    expect(partial).toContain('rel="noopener ugc noreferrer"');
+
+    const alreadySafe = sanitizeArticleHtml(
+      '<a href="https://example.com" target="_blank" rel="noreferrer noopener">safe</a>',
+    );
+    expect(alreadySafe).toContain('rel="noreferrer noopener"');
+
+    const sameTab = sanitizeArticleHtml('<a href="https://example.com" target="_self">same</a>');
+    expect(sameTab).not.toContain("rel=");
+  });
 });

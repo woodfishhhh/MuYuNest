@@ -159,4 +159,25 @@ describe("useTheme", () => {
     expect(getSpy).toHaveBeenCalled();
     expect(setSpy).toHaveBeenCalled();
   });
+
+  it("synchronizes meta[name='theme-color'] between day and night themes", () => {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", "#050510");
+    document.head.appendChild(meta);
+
+    try {
+      const { initializeTheme, toggleThemeSync } = useTheme();
+      initializeTheme();
+      expect(meta.getAttribute("content")).toBe("#050510");
+
+      toggleThemeSync();
+      expect(meta.getAttribute("content")).toBe("#fafaf7");
+
+      toggleThemeSync();
+      expect(meta.getAttribute("content")).toBe("#050510");
+    } finally {
+      meta.remove();
+    }
+  });
 });

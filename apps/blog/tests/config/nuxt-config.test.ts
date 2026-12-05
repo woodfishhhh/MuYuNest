@@ -52,4 +52,17 @@ describe("Nuxt app config", () => {
     expect(packageJson.scripts["build:deploy:dist"]).toContain("NUXT_APP_BASE_URL=/");
     expect(packageJson.scripts["build:deploy:dist"]).toContain("verify-dist --base-path /");
   });
+
+  it("preserves mobile pinch-zoom, declares zh-CN html lang, advertises RSS, and exempts SEO files from SW fallback", () => {
+    const configSource = readNuxtConfigSource();
+
+    expect(configSource).toContain('lang: "zh-CN"');
+    expect(configSource).toContain('viewport: "width=device-width, initial-scale=1.0, viewport-fit=cover"');
+    expect(configSource).not.toContain("user-scalable=no");
+    expect(configSource).not.toContain("maximum-scale=1.0");
+    expect(configSource).toContain("application/rss+xml");
+    expect(configSource).toContain("/\\/robots\\.txt$/i");
+    expect(configSource).toContain("/\\/sitemap\\.xml$/i");
+    expect(configSource).toContain("/\\/rss\\.xml$/i");
+  });
 });
