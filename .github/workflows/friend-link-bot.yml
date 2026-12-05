@@ -21,7 +21,7 @@ permissions:
 jobs:
   friend-link-bot:
     if: github.event_name != 'issues' || startsWith(github.event.issue.title, '[Friend Link]')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
