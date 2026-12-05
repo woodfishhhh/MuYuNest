@@ -40,19 +40,21 @@
     "link": "https://jxufe-acm.cn/",
     "avatar": "/remote-assets/b5b5d3b815c10f2e35cf510d95de0d1f6a971217.png",
     "descr": "江西财经大学程序设计竞赛协会",
-    "className": "友情链接"
+    "className": "友情链接",
+    "offline": true
   },
   {
     "name": "网络安全协会",
     "link": "https://csec.jxufe.edu.cn",
     "avatar": "/remote-assets/29f62209b1e51d4579bc674764ba74a490fec57e.png",
     "descr": "江西财经大学网络安全协会",
-    "className": "友情链接"
+    "className": "友情链接",
+    "offline": true
   },
   {
     "name": "江西财经大学计算机协会",
     "link": "https://www.jxufe-cs.top/",
-    "avatar": "/imported-assets/c514b064a4c9896bfadaed55037fe61e330bfc62.png",
+    "avatar": "/imported-assets/3a3baf3a6aa17fc32b22b90f64a4eb0c313fcff9.png",
     "descr": "成立于1996年的江财学术社团",
     "className": "友情链接",
     "offline": true
@@ -69,7 +71,8 @@
     "link": "http://cloud09.space/",
     "avatar": "/remote-assets/a7665a1911aa9862b2b28a3da20fd1fc2000876c.png",
     "descr": "受明日方舟：终末地官方网站启发所设计的NotionNext博客主题。主要内容：主要是个人的创作内容和搬运内容",
-    "className": "友情链接"
+    "className": "友情链接",
+    "offline": true
   },
   {
     "name": "糖糖毬",
@@ -145,7 +148,7 @@
   {
     "name": "D-blog",
     "link": "https://blog.pldduck.com",
-    "avatar": "/imported-assets/98f032104539e50eee6ad8351983008c3241c201.jpg",
+    "avatar": "/imported-assets/a07e6c7ee8b712c0697759f2eeae83cbc8d8f9aa.jpg",
     "descr": "跑路的duck的技术分享和生活随笔",
     "className": "友情链接"
   },
