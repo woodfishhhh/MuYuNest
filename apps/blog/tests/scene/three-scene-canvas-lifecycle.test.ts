@@ -99,6 +99,12 @@ function installSceneMocks(
     lerp() {
       return this;
     }
+
+    set(x: number, y: number) {
+      this.x = x;
+      this.y = y;
+      return this;
+    }
   }
 
   class Euler extends Vector3 {}
@@ -599,6 +605,57 @@ describe("ThreeSceneCanvas lifecycle", () => {
       expect(frames.pendingCount()).toBe(1);
       frames.step(performance.now());
       expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+
+      sceneState.render.mockClear();
+      await wrapper.trigger("pointerleave");
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(performance.now());
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
+  }, 15_000);
+
+  it("never skips on-demand resize redraws on a settled calm route under prefers-reduced-motion", async () => {
+    const frames = installFrameQueue();
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    const { route } = installSceneMocks(controlsModule);
+    route.name = "blog";
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      controlsModule.resolve({ TrackballControls: MockTrackballControls });
+      await flushPromises();
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+
+      // Well past CALM_ROUTE_SETTLE_SECONDS (1.2s): consecutive resizes 10ms apart
+      // (inside the 29.3ms 30fps skip window) must both paint the cleared canvas.
+      const settledBaseMs = performance.now() + 3000;
+      sceneState.render.mockClear();
+
+      window.dispatchEvent(new Event("resize"));
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(settledBaseMs);
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+
+      window.dispatchEvent(new Event("resize"));
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(settledBaseMs + 10);
+      expect(sceneState.render).toHaveBeenCalledTimes(2);
       expect(frames.pendingCount()).toBe(0);
     } finally {
       wrapper.unmount();

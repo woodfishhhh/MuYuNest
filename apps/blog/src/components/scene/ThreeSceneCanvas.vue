@@ -121,6 +121,7 @@ const onPointerLeave = () => {
   lensPointerActive = false;
   clearSceneMagneticPointerTarget();
   if (!worksOrbitCards?.isInteracting() && !homeCardFlight?.isInteracting()) pointer.set(0, 0);
+  if (prefersReducedMotion) sceneLoop?.requestRender();
 };
 const onClickBackground = (event: MouseEvent) => {
   if (suppressNextCanvasClick) {
@@ -653,7 +654,7 @@ function updateStarLens(delta: number) {
 }
 
 function getSceneFrameInterval(now: number) {
-  if (!isCalmRoute.value || !introCompleted || warpPulses.length > 0) return 0;
+  if (prefersReducedMotion || !shouldContinueSceneLoop() || !isCalmRoute.value || !introCompleted || warpPulses.length > 0) return 0;
   return now - calmRouteSince >= CALM_ROUTE_SETTLE_SECONDS ? CALM_SCENE_FRAME_INTERVAL : 0;
 }
 

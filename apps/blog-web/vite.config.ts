@@ -78,7 +78,6 @@ export default defineConfig({
       if (id.includes("/node_modules/three/build/")) return "three-core";
       if (id.includes("/node_modules/three/examples/jsm/controls/")) return "three-addons";
       if (/\/node_modules\/(?:@vue|vue|vue-router|pinia)\//.test(id)) return "vue-vendor";
-      if (/\/node_modules\/(?:highlight.js|markdown-it|markdown-it-anchor|github-slugger)\//.test(id)) return "content-vendor";
     } } },
   },
 });

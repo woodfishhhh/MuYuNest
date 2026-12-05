@@ -234,4 +234,71 @@ describe("LiquidGlassCard", () => {
       liquidGLMock.mockReset();
     }
   });
+
+  it("flushes the deferred clear frame and removes the visibility listener after unmounting while hidden", async () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 1;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.set(nextFrame, callback);
+      return nextFrame++;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+    const runFrames = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        const pending = [...frames.entries()];
+        frames.clear();
+        pending.forEach(([, callback]) => callback(performance.now()));
+      }
+    };
+
+    const removeListenerSpy = vi.spyOn(document, "removeEventListener");
+    let hidden = false;
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden,
+    });
+
+    const renderer = { _rafId: null as number | null, useExternalTicker: true, render: vi.fn() };
+    liquidGLMock.mockImplementation(() => {
+      Object.assign(window, { __liquidGLRenderer__: renderer });
+    });
+
+    const wrapper = mount(LiquidGlassCard, { props: { active: true }, slots: { default: "Glass" } });
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      await flushPromises();
+      expect(frames.size).toBe(1);
+
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(frames.size).toBe(0);
+
+      // Unmounting while hidden must keep listening until the stale overlay is cleared on resume.
+      removeListenerSpy.mockClear();
+      wrapper.unmount();
+      expect(
+        removeListenerSpy.mock.calls.some(([type]) => type === "visibilitychange"),
+      ).toBe(false);
+      renderer.render.mockClear();
+      runFrames(2);
+      expect(renderer.render).not.toHaveBeenCalled();
+
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(frames.size).toBe(1);
+      runFrames(1);
+      expect(renderer.render).toHaveBeenCalledTimes(1);
+      expect(
+        removeListenerSpy.mock.calls.some(([type]) => type === "visibilitychange"),
+      ).toBe(true);
+
+      renderer.render.mockClear();
+      runFrames(3);
+      expect(renderer.render).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      Reflect.deleteProperty(window, "__liquidGLRenderer__");
+      liquidGLMock.mockReset();
+    }
+  });
 });

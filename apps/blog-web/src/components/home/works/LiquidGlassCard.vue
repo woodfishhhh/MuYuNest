@@ -16,6 +16,7 @@ let lensFrameId: number | null = null;
 let clearFrameId: number | null = null;
 let pendingClearRender = false;
 let mountedCardCount = 0;
+let visibilityListening = false;
 
 function getLiquidRenderer() {
   return (window as Window & { __liquidGLRenderer__?: LiquidGlRenderer }).__liquidGLRenderer__ ?? null;
@@ -29,6 +30,18 @@ function cancelLensFrames() {
   if (clearFrameId !== null) {
     cancelAnimationFrame(clearFrameId);
     clearFrameId = null;
+  }
+}
+
+function syncVisibilityListener() {
+  if (typeof document === "undefined") return;
+  const shouldListen = mountedCardCount > 0 || pendingClearRender;
+  if (shouldListen === visibilityListening) return;
+  visibilityListening = shouldListen;
+  if (shouldListen) {
+    document.addEventListener("visibilitychange", handleDocumentVisibilityChange);
+  } else {
+    document.removeEventListener("visibilitychange", handleDocumentVisibilityChange);
   }
 }
 
@@ -46,13 +59,18 @@ function scheduleClearFrame() {
     if (!document.hidden && visibleLenses.size === 0) {
       pendingClearRender = false;
       getLiquidRenderer()?.render();
+      syncVisibilityListener();
     }
   });
 }
 
 function syncLensTicker() {
   const renderer = getLiquidRenderer();
-  if (!renderer) return;
+  if (!renderer) {
+    pendingClearRender = false;
+    syncVisibilityListener();
+    return;
+  }
   if (!renderer.useExternalTicker) {
     if (renderer._rafId !== null) cancelAnimationFrame(renderer._rafId);
     renderer._rafId = null;
@@ -64,6 +82,7 @@ function syncLensTicker() {
       pendingClearRender = true;
     }
     cancelLensFrames();
+    syncVisibilityListener();
     return;
   }
 
@@ -84,6 +103,7 @@ function syncLensTicker() {
     pendingClearRender = true;
     scheduleClearFrame();
   }
+  syncVisibilityListener();
 }
 
 function handleDocumentVisibilityChange() {
@@ -91,18 +111,13 @@ function handleDocumentVisibilityChange() {
 }
 
 function acquireVisibilityListener() {
-  if (mountedCardCount === 0 && typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", handleDocumentVisibilityChange);
-  }
   mountedCardCount += 1;
+  syncVisibilityListener();
 }
 
 function releaseVisibilityListener() {
-  if (mountedCardCount <= 0) return;
-  mountedCardCount -= 1;
-  if (mountedCardCount === 0 && typeof document !== "undefined") {
-    document.removeEventListener("visibilitychange", handleDocumentVisibilityChange);
-  }
+  if (mountedCardCount > 0) mountedCardCount -= 1;
+  syncVisibilityListener();
 }
 </script>
 
@@ -266,8 +281,8 @@ onUnmounted(() => {
   unmounted = true;
   if (initializationTimer !== null) window.clearTimeout(initializationTimer);
   resizeObserver?.disconnect();
-  releaseVisibilityListener();
   syncLensActivity();
+  releaseVisibilityListener();
 });
 </script>
 
