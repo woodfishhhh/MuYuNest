@@ -1,10 +1,16 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import MarkdownIt from "markdown-it";
 import matter from "gray-matter";
 import yaml from "js-yaml";
-import { renderArticleMarkdown, type RenderDiagnostic } from "./markdown-renderer.js";
+import type { RenderDiagnostic } from "./markdown-renderer.js";
+
+let renderModulePromise: Promise<typeof import("./markdown-renderer.js")> | null = null;
+function loadMarkdownRenderer() {
+  return (renderModulePromise ??= import("./markdown-renderer.js"));
+}
 
 
 import {
@@ -107,7 +113,21 @@ export interface BuildSiteContentOptions {
   targetPublicDir?: string;
   siteBasePath?: string;
   reuseGeneratedAssets?: boolean;
+  cacheFilePath?: string;
 }
+
+interface CachedArticleRender {
+  excerpt: string;
+  html: string;
+  readingMinutes: number;
+  searchText: string;
+  toc: GeneratedTocItem[];
+  diagnostics: RenderDiagnostic[];
+}
+
+const RENDER_CACHE_VERSION = "v1-singleton-renderer";
+const excerptMd = new MarkdownIt({ html: true });
+const cjkCharPattern = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 
 const dateFormatter = new Intl.DateTimeFormat("en", {
   day: "2-digit",
@@ -150,12 +170,19 @@ export async function buildSiteContent(
   const reuseGeneratedAssets = options.reuseGeneratedAssets ?? false;
   const renderDiagnostics: RenderDiagnostic[] = [];
 
-  const legacyIndex = buildLegacySlugIndex(await readLegacyEntries(legacyPostsRoot));
-  const markdownFiles = await collectMarkdownFiles(myblogRoot);
+  const [legacyEntries, markdownFiles, rawCache] = await Promise.all([
+    readLegacyEntries(legacyPostsRoot),
+    collectMarkdownFiles(myblogRoot),
+    options.cacheFilePath ? readRenderCache(options.cacheFilePath) : Promise.resolve<Record<string, CachedArticleRender>>({}),
+  ]);
+  const legacyIndex = buildLegacySlugIndex(legacyEntries);
   const postsBySlug: Record<string, GeneratedPostArticle> = {};
   const postIndex: GeneratedPostIndexEntry[] = [];
+  const fileExistsCache = new Map<string, boolean>();
+  const nextCache: Record<string, CachedArticleRender> = {};
+  let cacheDirty = false;
 
-  for (const filePath of markdownFiles) {
+  const builtPosts = await mapWithConcurrency(markdownFiles, 8, async (filePath) => {
     const rawMarkdown = await readFile(filePath, "utf8");
     const parsed = matter(rawMarkdown);
     const title = readString(parsed.data.title) || path.basename(filePath, ".md");
@@ -171,53 +198,80 @@ export async function buildSiteContent(
     });
 
     const normalizedBody = normalizeMarkdownBody(rawMarkdown, title);
-    const rewritten = await rewriteMarkdownAssetPaths(normalizedBody, {
-      sourceFilePath: filePath,
-      canonicalSlug: slugResult.canonicalSlug,
-      publicDir: targetPublicDir,
-      siteBasePath,
-      sourceProjectRoot,
-      reuseGeneratedAssets,
-    });
-    const sourceOffset = rawMarkdown.indexOf(normalizedBody);
-    const renderedArticle = await renderArticleMarkdown(rewritten.markdown, {
-      sourceFile: path.relative(contentRoot, filePath).split(path.sep).join("/"),
-      slug: slugResult.canonicalSlug,
-      lineOffset: sourceOffset >= 0 ? rawMarkdown.slice(0, sourceOffset).split("\n").length - 1 : 0,
-    });
-    renderDiagnostics.push(...renderedArticle.diagnostics);
-    await assertReferencedArticleAssetsExist({
-      articleHtml: renderedArticle.html,
-      coverImage: null,
-      publicDir: targetPublicDir,
-      slug: slugResult.canonicalSlug,
-    });
+    const [rewritten, coverImage] = await Promise.all([
+      rewriteMarkdownAssetPaths(normalizedBody, {
+        sourceFilePath: filePath,
+        canonicalSlug: slugResult.canonicalSlug,
+        publicDir: targetPublicDir,
+        siteBasePath,
+        sourceProjectRoot,
+        reuseGeneratedAssets,
+      }),
+      resolveContentAssetValue(readString(parsed.data.cover), {
+        sourceFilePath: filePath,
+        canonicalSlug: slugResult.canonicalSlug,
+        targetPublicDir,
+        siteBasePath,
+        sourceProjectRoot,
+        reuseGeneratedAssets,
+      }),
+    ]);
+
     const publishedAt = toIsoDate(date);
     const postType = resolvePostType(parsed.data.type);
     const categories = toStringArray(parsed.data.categories);
     const tags = toStringArray(parsed.data.tags);
-    const searchText = createSearchText({
-      title,
-      type: postType,
-      categories,
-      tags,
-      markdown: rewritten.markdown,
-    });
-    const readingMinutes = estimateReadingMinutes(rewritten.markdown);
-    const coverImage = await resolveContentAssetValue(readString(parsed.data.cover), {
-      sourceFilePath: filePath,
-      canonicalSlug: slugResult.canonicalSlug,
-      targetPublicDir,
-      siteBasePath,
-      sourceProjectRoot,
-      reuseGeneratedAssets,
-    });
+    const sourceFileRel = path.relative(contentRoot, filePath).split(path.sep).join("/");
+    const sourceOffset = rawMarkdown.indexOf(normalizedBody);
+    const lineOffset = sourceOffset >= 0 ? rawMarkdown.slice(0, sourceOffset).split("\n").length - 1 : 0;
+
+    const cacheKey = options.cacheFilePath
+      ? createHash("sha256")
+          .update(
+            JSON.stringify([
+              RENDER_CACHE_VERSION,
+              sourceFileRel,
+              slugResult.canonicalSlug,
+              title,
+              postType,
+              categories,
+              tags,
+              lineOffset,
+              rewritten.markdown,
+            ]),
+          )
+          .digest("hex")
+      : "";
+
+    let cached = cacheKey ? rawCache[cacheKey] : undefined;
+    if (!cached) {
+      const { renderArticleMarkdown } = await loadMarkdownRenderer();
+      const renderedArticle = await renderArticleMarkdown(rewritten.markdown, {
+        sourceFile: sourceFileRel,
+        slug: slugResult.canonicalSlug,
+        lineOffset,
+      });
+      const plainText = toSearchablePlainText(rewritten.markdown);
+      cached = {
+        html: addLazyImageAttributes(renderedArticle.html),
+        toc: renderedArticle.toc,
+        diagnostics: renderedArticle.diagnostics,
+        excerpt: createExcerpt(rewritten.markdown, title),
+        searchText: createSearchTextFromPlain({ title, type: postType, categories, tags, plainText }),
+        readingMinutes: estimateReadingMinutesFromPlain(plainText),
+      };
+      cacheDirty = true;
+    }
+    if (cacheKey) nextCache[cacheKey] = cached;
+
     await assertReferencedArticleAssetsExist({
-      articleHtml: renderedArticle.html,
+      articleHtml: cached.html,
       coverImage,
       publicDir: targetPublicDir,
       slug: slugResult.canonicalSlug,
+      fileExistsCache,
     });
+
     const frontmatterAliases = normalizeFrontmatterAliases(
       parsed.data.aliases,
       slugResult.canonicalSlug,
@@ -229,17 +283,21 @@ export async function buildSiteContent(
       title,
       publishedAt,
       publishedLabel: formatPublishedDate(publishedAt),
-      excerpt: createExcerpt(rewritten.markdown, title),
+      excerpt: cached.excerpt,
       type: postType,
-      searchText,
-      readingMinutes,
+      searchText: cached.searchText,
+      readingMinutes: cached.readingMinutes,
       coverImage,
       categories,
       tags,
-      html: addLazyImageAttributes(renderedArticle.html),
-      toc: renderedArticle.toc,
+      html: cached.html,
+      toc: cached.toc,
     };
+    return { entry, diagnostics: cached.diagnostics };
+  });
 
+  for (const { entry, diagnostics } of builtPosts) {
+    renderDiagnostics.push(...diagnostics);
     postsBySlug[entry.canonicalSlug] = entry;
     postIndex.push({
       canonicalSlug: entry.canonicalSlug,
@@ -255,6 +313,10 @@ export async function buildSiteContent(
       categories: entry.categories,
       tags: entry.tags,
     });
+  }
+
+  if (options.cacheFilePath && (cacheDirty || Object.keys(rawCache).length !== Object.keys(nextCache).length)) {
+    await writeRenderCache(options.cacheFilePath, nextCache);
   }
 
   const canonicalSlugs = new Set(Object.keys(postsBySlug));
@@ -276,11 +338,8 @@ export async function buildSiteContent(
 
   postIndex.sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt));
 
-  return {
-    renderDiagnostics,
-    postIndex,
-    postsBySlug,
-    author: await buildAuthorProfile({
+  const [author, friendLinks] = await Promise.all([
+    buildAuthorProfile({
       aboutPath,
       configPath,
       posts: postIndex,
@@ -288,38 +347,78 @@ export async function buildSiteContent(
       siteBasePath,
       reuseGeneratedAssets,
     }),
-    friendLinks: await readFriendLinks(
+    readFriendLinks(
       linkPath,
       targetPublicDir,
       siteBasePath,
       reuseGeneratedAssets,
       statusPath,
     ),
+  ]);
+
+  return {
+    renderDiagnostics,
+    postIndex,
+    postsBySlug,
+    author,
+    friendLinks,
   };
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runWorker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runWorker));
+  return results;
+}
+
+async function readRenderCache(cacheFilePath: string): Promise<Record<string, CachedArticleRender>> {
+  try {
+    const raw = await readFile(cacheFilePath, "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, CachedArticleRender>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeRenderCache(cacheFilePath: string, data: Record<string, CachedArticleRender>) {
+  try {
+    await mkdir(path.dirname(cacheFilePath), { recursive: true });
+    await writeFile(cacheFilePath, JSON.stringify(data), "utf8");
+  } catch {
+    // Cache persistence is best-effort; never fail a content build on cache write errors.
+  }
 }
 
 async function readLegacyEntries(legacyPostsRoot: string) {
   try {
-    const directories = await readdir(legacyPostsRoot, { withFileTypes: true });
-    const entries = [];
-
-    for (const directory of directories) {
-      if (!directory.isDirectory()) {
-        continue;
-      }
-
-      const filePath = path.join(legacyPostsRoot, directory.name, "index.md");
-      const rawMarkdown = await readFile(filePath, "utf8");
-      const parsed = matter(rawMarkdown);
-      entries.push({
-        slug: directory.name,
-        title: readString(parsed.data.title) || directory.name,
-        date: readString(parsed.data.date) || "2026-01-01 00:00:00",
-        rawMarkdown,
-      });
-    }
-
-    return entries;
+    const directories = (await readdir(legacyPostsRoot, { withFileTypes: true })).filter((d) =>
+      d.isDirectory(),
+    );
+    return await Promise.all(
+      directories.map(async (directory) => {
+        const filePath = path.join(legacyPostsRoot, directory.name, "index.md");
+        const rawMarkdown = await readFile(filePath, "utf8");
+        const parsed = matter(rawMarkdown);
+        return {
+          slug: directory.name,
+          title: readString(parsed.data.title) || directory.name,
+          date: readString(parsed.data.date) || "2026-01-01 00:00:00",
+          rawMarkdown,
+        };
+      }),
+    );
   } catch {
     return [];
   }
@@ -401,18 +500,18 @@ export function stripFencedCodeBlocks(markdown: string) {
 }
 
 export function createExcerpt(markdown: string, title: string) {
-  const tokens = MarkdownIt({ html: true }).parse(markdown, {});
-  const paragraphs = tokens.flatMap((token, index) => {
-    if (token.type !== "paragraph_open" || tokens[index + 1]?.type !== "inline") {
-      return [];
+  const tokens = excerptMd.parse(markdown, {});
+  let plainText: string | undefined;
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index].type !== "paragraph_open" || tokens[index + 1]?.type !== "inline") continue;
+    const candidate = toExcerptPlainText(tokens[index + 1].content);
+    if (candidate && !/^\[toc\]$/i.test(candidate)) {
+      plainText = candidate;
+      break;
     }
-
-    const plainText = toExcerptPlainText(tokens[index + 1].content);
-    return plainText && !/^\[toc\]$/i.test(plainText) ? [plainText] : [];
-  });
-
-  const plainText = paragraphs[0] ?? `A deep dive into ${title}.`;
-  return `${plainText.slice(0, 150)}${plainText.length > 150 ? "..." : ""}`;
+  }
+  const finalText = plainText ?? `A deep dive into ${title}.`;
+  return `${finalText.slice(0, 150)}${finalText.length > 150 ? "..." : ""}`;
 }
 
 function toExcerptPlainText(block: string) {
@@ -427,19 +526,19 @@ function resolvePostType(value: unknown) {
   return readString(value).trim() || "Notes";
 }
 
-export function createSearchText(options: {
+function createSearchTextFromPlain(options: {
   title: string;
   type: string;
   categories: string[];
   tags: string[];
-  markdown: string;
+  plainText: string;
 }) {
   return [
     options.title,
     options.type,
     options.categories.join(" "),
     options.tags.join(" "),
-    toSearchablePlainText(options.markdown),
+    options.plainText,
   ]
     .map((part) => part.trim())
     .filter(Boolean)
@@ -448,24 +547,28 @@ export function createSearchText(options: {
     .trim();
 }
 
-export function estimateReadingMinutes(markdown: string) {
-  const plainText = toSearchablePlainText(markdown);
+export function createSearchText(options: {
+  title: string;
+  type: string;
+  categories: string[];
+  tags: string[];
+  markdown: string;
+}) {
+  return createSearchTextFromPlain({
+    ...options,
+    plainText: toSearchablePlainText(options.markdown),
+  });
+}
 
-  if (!plainText) {
-    return 1;
-  }
-
-  const cjkCount = (
-    plainText.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) ??
-    []
-  ).length;
-  const nonCjkText = plainText.replace(
-    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu,
-    " ",
-  );
-  const wordCount = nonCjkText.split(/\s+/).filter(Boolean).length;
-
+function estimateReadingMinutesFromPlain(plainText: string) {
+  if (!plainText) return 1;
+  const cjkCount = (plainText.match(cjkCharPattern) ?? []).length;
+  const wordCount = plainText.replace(cjkCharPattern, " ").split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.ceil((cjkCount + wordCount) / 220));
+}
+
+export function estimateReadingMinutes(markdown: string) {
+  return estimateReadingMinutesFromPlain(toSearchablePlainText(markdown));
 }
 
 export function toSearchablePlainText(markdown: string) {
@@ -825,6 +928,7 @@ async function assertReferencedArticleAssetsExist(options: {
   coverImage: string | null;
   publicDir: string;
   slug: string;
+  fileExistsCache?: Map<string, boolean>;
 }) {
   const references = [
     ...Array.from(options.articleHtml.matchAll(/<img\b[^>]*?\bsrc=(["'])([^"']+)\1/gi)).map(
@@ -836,7 +940,12 @@ async function assertReferencedArticleAssetsExist(options: {
 
   for (const reference of references) {
     const expectedPath = generatedAssetPath(reference, options.publicDir);
-    if (!(await fileExists(expectedPath))) {
+    let exists = options.fileExistsCache?.get(expectedPath);
+    if (exists === undefined) {
+      exists = await fileExists(expectedPath);
+      options.fileExistsCache?.set(expectedPath, exists);
+    }
+    if (!exists) {
       missingAssets.push(`${reference} -> ${expectedPath}`);
     }
   }

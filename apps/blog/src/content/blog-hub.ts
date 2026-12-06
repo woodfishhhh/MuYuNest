@@ -20,24 +20,39 @@ export interface BlogFilters {
   tag?: string;
 }
 
-// Generated summaries are immutable. Cache normalization per object, not per keystroke.
-const searchDocuments = new WeakMap<PostSummary, { summary: string; full: string }>();
+interface SearchDoc {
+  summary: string;
+  full: string;
+}
+
+interface CollectionIndex {
+  length: number;
+  facets: BlogFacets;
+  byType: Map<string, PostSummary[]>;
+  byCategory: Map<string, PostSummary[]>;
+  byTag: Map<string, PostSummary[]>;
+  sorted: Partial<Record<BlogSortKey, PostSummary[]>>;
+  queryCache: Map<string, PostSummary[]>;
+}
+
+const searchDocuments = new WeakMap<PostSummary, SearchDoc>();
 const publishedTimes = new WeakMap<PostSummary, number>();
+const collectionIndices = new WeakMap<PostSummary[], CollectionIndex>();
 const titleCollator = new Intl.Collator("zh-Hans-CN");
 
-function searchDocument(post: PostSummary) {
-  let document = searchDocuments.get(post);
-  if (!document) {
+function searchDocument(post: PostSummary): SearchDoc {
+  let doc = searchDocuments.get(post);
+  if (!doc) {
     const summary = normalizeQuery(
       [post.title, post.excerpt, post.type, ...post.categories, ...post.tags].join(" "),
     );
-    document = { summary, full: `${summary} ${normalizeQuery(post.searchText)}` };
-    searchDocuments.set(post, document);
+    doc = { summary, full: `${summary} ${normalizeQuery(post.searchText)}` };
+    searchDocuments.set(post, doc);
   }
-  return document;
+  return doc;
 }
 
-function publishedTime(post: PostSummary) {
+function publishedTime(post: PostSummary): number {
   let time = publishedTimes.get(post);
   if (time === undefined) {
     time = Date.parse(post.publishedAt);
@@ -46,90 +61,123 @@ function publishedTime(post: PostSummary) {
   return time;
 }
 
+function addToBucket(map: Map<string, PostSummary[]>, rawKey: string, post: PostSummary) {
+  const key = rawKey.trim();
+  if (!key) return;
+  let bucket = map.get(key);
+  if (!bucket) {
+    bucket = [];
+    map.set(key, bucket);
+  }
+  bucket.push(post);
+}
+
+function bucketsToFacets(map: Map<string, PostSummary[]>): BlogFacet[] {
+  const facets: BlogFacet[] = [];
+  for (const [value, list] of map) facets.push({ value, count: list.length });
+  return facets.sort((a, b) => b.count - a.count);
+}
+
+function getCollectionIndex(posts: PostSummary[]): CollectionIndex {
+  const cached = collectionIndices.get(posts);
+  if (cached && cached.length === posts.length) return cached;
+
+  const byType = new Map<string, PostSummary[]>();
+  const byCategory = new Map<string, PostSummary[]>();
+  const byTag = new Map<string, PostSummary[]>();
+  for (const post of posts) {
+    addToBucket(byType, post.type, post);
+    for (const cat of post.categories) addToBucket(byCategory, cat, post);
+    for (const tag of post.tags) addToBucket(byTag, tag, post);
+  }
+
+  const index: CollectionIndex = {
+    length: posts.length,
+    facets: {
+      types: bucketsToFacets(byType),
+      categories: bucketsToFacets(byCategory),
+      tags: bucketsToFacets(byTag),
+    },
+    byType,
+    byCategory,
+    byTag,
+    sorted: {},
+    queryCache: new Map(),
+  };
+  collectionIndices.set(posts, index);
+  return index;
+}
+
 export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {}) {
   const query = normalizeQuery(filters.query);
-  const selectedType = normalizeFilterValue(filters.type);
-  const selectedCategory = normalizeFilterValue(filters.category);
-  const selectedTag = normalizeFilterValue(filters.tag);
-  const terms = query.split(" ");
+  const selectedType = filters.type?.trim() ?? "";
+  const selectedCategory = filters.category?.trim() ?? "";
+  const selectedTag = filters.tag?.trim() ?? "";
+
+  if (!query && !selectedType && !selectedCategory && !selectedTag) return [...posts];
+
+  const index = getCollectionIndex(posts);
+  const cacheKey = `${selectedType}\0${selectedCategory}\0${selectedTag}\0${query}`;
+  const cachedResult = index.queryCache.get(cacheKey);
+  if (cachedResult) return [...cachedResult];
+
+  // Start from the smallest matching facet bucket for O(1) candidate narrowing.
+  let candidates: PostSummary[] = posts;
+  if (selectedType) {
+    const bucket = index.byType.get(selectedType);
+    if (!bucket) return [];
+    if (bucket.length < candidates.length) candidates = bucket;
+  }
+  if (selectedCategory) {
+    const bucket = index.byCategory.get(selectedCategory);
+    if (!bucket) return [];
+    if (bucket.length < candidates.length) candidates = bucket;
+  }
+  if (selectedTag) {
+    const bucket = index.byTag.get(selectedTag);
+    if (!bucket) return [];
+    if (bucket.length < candidates.length) candidates = bucket;
+  }
+
+  const terms = query ? query.split(" ") : [];
   const useFullText = query.length >= 8 || terms.length >= 2;
 
-  return posts.filter((post) => {
-    if (selectedType && post.type !== selectedType) {
-      return false;
+  const result = candidates.filter((post) => {
+    if (selectedType && post.type !== selectedType) return false;
+    if (selectedCategory && !post.categories.includes(selectedCategory)) return false;
+    if (selectedTag && !post.tags.includes(selectedTag)) return false;
+    if (!query) return true;
+    const doc = searchDocument(post);
+    const haystack = useFullText ? doc.full : doc.summary;
+    for (let i = 0; i < terms.length; i++) {
+      if (!haystack.includes(terms[i])) return false;
     }
-
-    if (selectedCategory && !post.categories.includes(selectedCategory)) {
-      return false;
-    }
-
-    if (selectedTag && !post.tags.includes(selectedTag)) {
-      return false;
-    }
-
-    if (!query) {
-      return true;
-    }
-
-    const document = searchDocument(post);
-    const fullHaystack = useFullText ? document.full : document.summary;
-
-    return terms.every((term) => fullHaystack.includes(term));
+    return true;
   });
+  if (index.queryCache.size >= 64) index.queryCache.clear();
+  index.queryCache.set(cacheKey, result);
+  return [...result];
 }
 
 export function sortBlogPosts(posts: PostSummary[], sortKey: BlogSortKey = "latest") {
-  const sortedPosts = [...posts];
-
-  sortedPosts.sort((left, right) => {
-    if (sortKey === "oldest") {
-      return publishedTime(left) - publishedTime(right);
-    }
-
-    if (sortKey === "reading-time") {
-      return (
-        right.readingMinutes - left.readingMinutes ||
-        publishedTime(right) - publishedTime(left)
-      );
-    }
-
-    if (sortKey === "alphabetical") {
-      return titleCollator.compare(left.title, right.title);
-    }
-
-    return publishedTime(right) - publishedTime(left);
-  });
-
-  return sortedPosts;
+  const index = getCollectionIndex(posts);
+  let cached = index.sorted[sortKey];
+  if (!cached) {
+    cached = [...posts].sort((left, right) => {
+      if (sortKey === "oldest") return publishedTime(left) - publishedTime(right);
+      if (sortKey === "reading-time") {
+        return right.readingMinutes - left.readingMinutes || publishedTime(right) - publishedTime(left);
+      }
+      if (sortKey === "alphabetical") return titleCollator.compare(left.title, right.title);
+      return publishedTime(right) - publishedTime(left);
+    });
+    index.sorted[sortKey] = cached;
+  }
+  return [...cached];
 }
 
 export function buildBlogFacets(posts: PostSummary[]): BlogFacets {
-  return {
-    types: toFacets(posts.map((post) => post.type)),
-    categories: toFacets(posts.flatMap((post) => post.categories)),
-    tags: toFacets(posts.flatMap((post) => post.tags)),
-  };
-}
-
-function toFacets(values: string[]) {
-  const counts = new Map<string, number>();
-
-  for (const value of values) {
-    const normalizedValue = normalizeFilterValue(value);
-    if (!normalizedValue) {
-      continue;
-    }
-
-    counts.set(normalizedValue, (counts.get(normalizedValue) ?? 0) + 1);
-  }
-
-  return [...counts.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((left, right) => right.count - left.count);
-}
-
-function normalizeFilterValue(value: string | undefined) {
-  return value?.trim() ?? "";
+  return getCollectionIndex(posts).facets;
 }
 
 function normalizeQuery(value: string | undefined) {

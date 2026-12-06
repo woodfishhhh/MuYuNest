@@ -168,9 +168,11 @@ export async function rewriteMarkdownAssetPaths(
 ): Promise<RewriteMarkdownAssetResult> {
   const warnings: string[] = [];
   let nextMarkdown = markdown;
-  const originalFenceRanges = findCodeBlockRanges(markdown);
 
-  const markdownImageMatches = Array.from(markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g));
+  const markdownImageMatches = markdown.includes("![")
+    ? Array.from(markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g))
+    : [];
+  const originalFenceRanges = markdownImageMatches.length > 0 ? findCodeBlockRanges(markdown) : [];
 
   for (const match of markdownImageMatches) {
     if (isOffsetInRanges(match.index ?? -1, originalFenceRanges)) {
@@ -205,10 +207,10 @@ export async function rewriteMarkdownAssetPaths(
     );
   }
 
-  const nextFenceRanges = findCodeBlockRanges(nextMarkdown);
-  const htmlImageMatches = Array.from(
-    nextMarkdown.matchAll(/<img\b[^>]*?\bsrc=(["'])([^"']+)\1[^>]*>/gi),
-  );
+  const htmlImageMatches = /<img\b/i.test(nextMarkdown)
+    ? Array.from(nextMarkdown.matchAll(/<img\b[^>]*?\bsrc=(["'])([^"']+)\1[^>]*>/gi))
+    : [];
+  const nextFenceRanges = htmlImageMatches.length > 0 ? findCodeBlockRanges(nextMarkdown) : [];
 
   for (const match of htmlImageMatches) {
     if (isOffsetInRanges(match.index ?? -1, nextFenceRanges)) {
@@ -765,6 +767,7 @@ export async function localizeRemoteAsset(
 
   await mkdir(path.dirname(targetPath), { recursive: true });
   await writeFile(targetPath, downloaded.bytes);
+  remoteDirIndexCache.delete(path.join(publicDir, REMOTE_ASSET_DIR));
 
   return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, assetFileName);
 }
@@ -792,8 +795,30 @@ async function localizeAssetFromLocalMirror(
 
   await mkdir(path.dirname(targetPath), { recursive: true });
   await copyFile(sourcePath, targetPath);
+  remoteDirIndexCache.delete(path.join(publicDir, REMOTE_ASSET_DIR));
 
   return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, targetFileName);
+}
+
+const remoteDirIndexCache = new Map<string, Promise<Map<string, string>>>();
+
+function getRemoteAssetIndex(remoteAssetsRoot: string): Promise<Map<string, string>> {
+  let promise = remoteDirIndexCache.get(remoteAssetsRoot);
+  if (!promise) {
+    promise = readdir(remoteAssetsRoot, { withFileTypes: true })
+      .then((entries) => {
+        const index = new Map<string, string>();
+        for (const entry of entries) {
+          if (!entry.isFile()) continue;
+          const dot = entry.name.indexOf(".");
+          if (dot > 0) index.set(entry.name.slice(0, dot), entry.name);
+        }
+        return index;
+      })
+      .catch(() => new Map<string, string>());
+    remoteDirIndexCache.set(remoteAssetsRoot, promise);
+  }
+  return promise;
 }
 
 async function findExistingLocalizedRemoteAssetFileName(
@@ -802,25 +827,18 @@ async function findExistingLocalizedRemoteAssetFileName(
   knownExtension: string,
 ) {
   const remoteAssetsRoot = path.join(publicDir, REMOTE_ASSET_DIR);
+  const index = await getRemoteAssetIndex(remoteAssetsRoot);
+  const cachedHit = index.get(baseName);
+  if (cachedHit) return cachedHit;
 
   if (knownExtension) {
     const exactFileName = `${baseName}${knownExtension}`;
-    const exactPath = path.join(remoteAssetsRoot, exactFileName);
-    if (await fileExists(exactPath)) {
+    if (await fileExists(path.join(remoteAssetsRoot, exactFileName))) {
+      index.set(baseName, exactFileName);
       return exactFileName;
     }
   }
-
-  let entries: { name: string; isFile: () => boolean }[];
-  try {
-    entries = await readdir(remoteAssetsRoot, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-
-  const prefix = `${baseName}.`;
-  const matchedEntry = entries.find((entry) => entry.isFile() && entry.name.startsWith(prefix));
-  return matchedEntry?.name ?? null;
+  return null;
 }
 
 export function toSitePublicUrl(reference: string, siteBasePath?: string) {

@@ -12,6 +12,7 @@ export const docsTopics = [
   { id: "algorithms", title: "算法竞赛", description: "算法思路、题解与实现。" },
   { id: "other", title: "其他笔记", description: "课程复习、随笔与其他记录。" },
 ] as const;
+
 export type DocsTopicId = (typeof docsTopics)[number]["id"];
 export interface DocsGroup {
   id: string;
@@ -31,6 +32,9 @@ export interface DocsPlacement {
   index: number;
 }
 
+const navCache = new WeakMap<PostSummary[], { length: number; topics: DocsTopic[] }>();
+const placementCache = new WeakMap<DocsTopic[], Map<string, DocsPlacement>>();
+
 function inferTopic(post: PostSummary): DocsTopicId {
   const category = post.categories.join(" ");
   if (/前端|全栈/.test(category)) return "frontend";
@@ -44,28 +48,50 @@ function inferTopic(post: PostSummary): DocsTopicId {
 }
 
 export function buildDocsNavigation(posts: PostSummary[]): DocsTopic[] {
-  posts = visiblePostSummaries(posts);
-  const bySlug = new Map(posts.map((post) => [post.canonicalSlug, post]));
+  const cached = navCache.get(posts);
+  if (cached && cached.length === posts.length) return cached.topics;
+
+  const visible = visiblePostSummaries(posts);
+  const bySlug = new Map(visible.map((post) => [post.canonicalSlug, post]));
   const assigned = new Set<string>();
   const topics: DocsTopic[] = docsTopics.map((topic) => ({ ...topic, groups: [], count: 0 }));
+  const topicById = new Map(topics.map((topic) => [topic.id, topic]));
+
   for (const series of seriesConfig) {
-    const topic = topics.find((topic) => topic.id === series.topic);
+    const topic = topicById.get(series.topic as DocsTopicId);
     if (!topic) continue;
-    const members = series.slugs.flatMap((slug) => {
+    const members: PostSummary[] = [];
+    for (const slug of series.slugs) {
       const post = bySlug.get(slug);
-      if (!post || assigned.has(slug)) return [];
+      if (!post || assigned.has(slug)) continue;
       assigned.add(slug);
-      return [post];
-    });
+      members.push(post);
+    }
     if (members.length) topic.groups.push({ id: series.id, title: series.title, posts: members });
   }
-  for (const topic of topics) {
-    const loose = posts.filter((post) => !assigned.has(post.canonicalSlug) && inferTopic(post) === topic.id);
-    loose.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.canonicalSlug.localeCompare(b.canonicalSlug));
-    if (loose.length) topic.groups.push({ id: `${topic.id}-notes`, title: "专题与笔记", posts: loose });
-    topic.count = topic.groups.reduce((sum, group) => sum + group.posts.length, 0);
+
+  const looseByTopic = new Map<DocsTopicId, PostSummary[]>();
+  for (const post of visible) {
+    if (assigned.has(post.canonicalSlug)) continue;
+    const id = inferTopic(post);
+    const list = looseByTopic.get(id);
+    if (list) list.push(post);
+    else looseByTopic.set(id, [post]);
   }
-  return topics.filter((topic) => topic.count > 0);
+
+  const activeTopics: DocsTopic[] = [];
+  for (const topic of topics) {
+    const loose = looseByTopic.get(topic.id);
+    if (loose?.length) {
+      loose.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.canonicalSlug.localeCompare(b.canonicalSlug));
+      topic.groups.push({ id: `${topic.id}-notes`, title: "专题与笔记", posts: loose });
+    }
+    topic.count = topic.groups.reduce((sum, group) => sum + group.posts.length, 0);
+    if (topic.count > 0) activeTopics.push(topic);
+  }
+
+  navCache.set(posts, { length: posts.length, topics: activeTopics });
+  return activeTopics;
 }
 
 export const legacySeriesAliases: Readonly<Record<string, string>> = {
@@ -80,16 +106,23 @@ export const legacySeriesAliases: Readonly<Record<string, string>> = {
 };
 
 export function resolveSeriesId(seriesId?: string): string | undefined {
-  if (!seriesId) return undefined;
-  return legacySeriesAliases[seriesId] ?? seriesId;
+  return seriesId ? (legacySeriesAliases[seriesId] ?? seriesId) : undefined;
 }
 
 export function findDocsPlacement(topics: DocsTopic[], slug: string): DocsPlacement | undefined {
-  for (const topic of topics)
-    for (const group of topic.groups) {
-      const index = group.posts.findIndex((post) => post.canonicalSlug === slug);
-      if (index >= 0) return { topic, group, index };
+  let index = placementCache.get(topics);
+  if (!index) {
+    index = new Map();
+    for (const topic of topics) {
+      for (const group of topic.groups) {
+        for (let i = 0; i < group.posts.length; i++) {
+          index.set(group.posts[i].canonicalSlug, { topic, group, index: i });
+        }
+      }
     }
+    placementCache.set(topics, index);
+  }
+  return index.get(slug);
 }
 
 export function getDocsNeighbors(placement?: DocsPlacement) {

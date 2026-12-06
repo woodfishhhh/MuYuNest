@@ -45,6 +45,7 @@ async function runGenerate(args: string[]) {
   const options = {
     ...parsed.paths,
     reuseGeneratedAssets: parsed.rest.includes("--reuse-assets"),
+    noCache: parsed.rest.includes("--no-cache"),
     siteBasePath:
       getFlagValue(parsed.rest, "--site-base-path") ??
       getFlagValue(parsed.rest, "--base-path") ??

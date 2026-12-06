@@ -11,11 +11,9 @@ import {
   bundledLanguagesAlias,
   createHighlighter,
   type BundledLanguage,
+  type Highlighter,
 } from "shiki";
-import {
-  sanitizeArticleHtml,
-  sanitizeRenderedFragment,
-} from "./render-sanitizer.js";
+import { sanitizeArticleHtml, sanitizeRenderedFragment } from "./render-sanitizer.js";
 import type { GeneratedTocItem } from "./build-site-content.js";
 
 export interface RenderDiagnostic {
@@ -25,33 +23,50 @@ export interface RenderDiagnostic {
   formula: string;
   message: string;
 }
+
 interface RenderContext {
   sourceFile?: string;
   slug?: string;
   lineOffset?: number;
 }
-const highlighterPromise = createHighlighter({
-  themes: ["github-light", "github-dark"],
-  langs: [],
-});
-const languageLoads = new Map<string, Promise<unknown>>();
-const options = {
-  html: true,
-  linkify: true,
-  breaks: false,
-  typographer: false,
-};
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        char
-      ]!,
-  );
 
-// CJS plugins and ESM plugins expose distinct MarkdownIt declarations under NodeNext.
-// They operate on the same runtime instance; adapt that module boundary once.
+interface RenderEnv {
+  context: RenderContext;
+  diagnostics: RenderDiagnostic[];
+  mathSources: { tex: string; block: boolean }[];
+  fragments: Map<string, string>;
+  prefix: string;
+}
+
+let highlighterPromise: Promise<Highlighter> | null = null;
+function getHighlighter() {
+  return (highlighterPromise ??= createHighlighter({
+    themes: ["github-light", "github-dark"],
+    langs: [],
+  }));
+}
+const languageLoads = new Map<string, Promise<unknown>>();
+const MD_OPTIONS = { html: true, linkify: true, breaks: false, typographer: false };
+const MATHJAX_OPTIONS = {
+  tex: {
+    packages: [
+      "base", "ams", "newcommand", "boldsymbol", "mathtools", "cases",
+      "cancel", "color", "unicode", "extpfeil", "textmacros",
+    ],
+    maxMacros: 1000,
+    maxBuffer: 20 * 1024,
+    formatError: (_jax: unknown, error: Error) => {
+      throw error;
+    },
+  },
+  svg: { fontCache: "none" },
+};
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+};
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char]!);
+const CUSTOM_TEX_MACRO_RE = /\\(?:re)?newcommand\b|\\def\b/;
+
 function applyPlugin(md: MarkdownIt, plugin: unknown, config?: unknown) {
   (plugin as (instance: MarkdownIt, options?: unknown) => void)(md, config);
   return md;
@@ -59,33 +74,30 @@ function applyPlugin(md: MarkdownIt, plugin: unknown, config?: unknown) {
 
 function languageOf(info: string) {
   const name = info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  if (["", "text", "plaintext", "txt"].includes(name)) return "text";
-  return name in bundledLanguages || name in bundledLanguagesAlias
-    ? name
-    : "text";
+  if (name === "" || name === "text" || name === "plaintext" || name === "txt") return "text";
+  return name in bundledLanguages || name in bundledLanguagesAlias ? name : "text";
 }
+
+// Reusable legacy parser with a resettable slugger (eliminates 106 MarkdownIt instantiations per build).
+let activeLegacySlugger = new GithubSlugger();
+const legacyMd = applyPlugin(new MarkdownIt(MD_OPTIONS), markdownItAnchor, {
+  level: [2, 3, 4],
+  tabIndex: false,
+  getTokensText: (tokens: Token[]) =>
+    tokens
+      .filter((token) => token.type !== "image")
+      .map((token) => token.content.replace(/<[^>]+>/g, ""))
+      .join(""),
+  slugify: (text: string) =>
+    activeLegacySlugger.slug(
+      text.replace(/<[^>]+>/g, "").replace(/[&+]/g, " ").replace(/\s+/g, " ").trim(),
+    ),
+});
 
 /** The legacy parser owns anchors: adding math tokens must not change shared URLs. */
 export function legacyHeadings(markdown: string) {
-  const slugger = new GithubSlugger();
-  const md = applyPlugin(new MarkdownIt(options), markdownItAnchor, {
-    level: [2, 3, 4],
-    tabIndex: false,
-    getTokensText: (tokens: Token[]) =>
-      tokens
-        .filter((token) => token.type !== "image")
-        .map((token) => token.content.replace(/<[^>]+>/g, ""))
-        .join(""),
-    slugify: (text: string) =>
-      slugger.slug(
-        text
-          .replace(/<[^>]+>/g, "")
-          .replace(/[&+]/g, " ")
-          .replace(/\s+/g, " ")
-          .trim(),
-      ),
-  });
-  const tokens = md.parse(markdown, {});
+  activeLegacySlugger = new GithubSlugger();
+  const tokens = legacyMd.parse(markdown, {});
   const headings = new Map<number, GeneratedTocItem>();
   tokens.forEach((token, index) => {
     if (token.type !== "heading_open" || !token.attrGet("id")) return;
@@ -104,44 +116,24 @@ export function legacyHeadings(markdown: string) {
   return { headings, tokens };
 }
 
-export async function renderArticleMarkdown(
-  markdown: string,
-  context: RenderContext = {},
-) {
-  const { headings: oldHeadings, tokens: oldTokens } = legacyHeadings(markdown);
-  const highlighter = await highlighterPromise;
-  for (const token of oldTokens) {
-    if (token.type !== "fence") continue;
-    const language = languageOf(token.info);
-    if (
-      language === "text" ||
-      highlighter.getLoadedLanguages().includes(language)
-    )
-      continue;
-    if (!languageLoads.has(language))
-      languageLoads.set(
-        language,
-        highlighter.loadLanguage(language as BundledLanguage),
-      );
-    await languageLoads.get(language);
-  }
-  const diagnostics: RenderDiagnostic[] = [];
-  const mathSources: { tex: string; block: boolean }[] = [];
-  const fragments = new Map<string, string>();
-  const prefix = `render-${randomUUID()}-`;
-  function protect(html: string, block = false) {
-    const tag = block ? "div" : "span";
-    const marker = `<${tag} id="${prefix}${fragments.size}"></${tag}>`;
-    fragments.set(marker, sanitizeRenderedFragment(html));
-    return marker;
-  }
-  function finish(html: string) {
-    let sanitized = sanitizeArticleHtml(html);
-    for (const [marker, fragment] of fragments)
-      sanitized = sanitized.replaceAll(marker, () => fragment);
-    return sanitized;
-  }
-  const md = new MarkdownIt(options);
+function protectFragment(env: RenderEnv, html: string, block = false) {
+  const tag = block ? "div" : "span";
+  const marker = `<${tag} id="${env.prefix}${env.fragments.size}"></${tag}>`;
+  env.fragments.set(marker, sanitizeRenderedFragment(html));
+  return marker;
+}
+
+function finishHtml(env: RenderEnv, html: string) {
+  const sanitized = sanitizeArticleHtml(html);
+  if (env.fragments.size === 0) return sanitized;
+  // Single-pass restoration avoids O(fragments * htmlLength) repeated full-string scans.
+  const escapedPrefix = env.prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const markerRe = new RegExp(`<(?:div|span) id="${escapedPrefix}\\d+"></(?:div|span)>`, "g");
+  return sanitized.replace(markerRe, (match) => env.fragments.get(match) ?? match);
+}
+
+function createRenderMarkdownIt(highlighter: Highlighter) {
+  const md = new MarkdownIt(MD_OPTIONS);
   applyPlugin(md, cjkFriendly);
   applyPlugin(
     md,
@@ -151,49 +143,27 @@ export async function renderArticleMarkdown(
       trimEndingNewline: false,
     }),
   );
-  applyPlugin(md, mathjax, {
-    tex: {
-      // No HTML, remote autoloading, or silent undefined-command expansion.
-      packages: [
-        "base",
-        "ams",
-        "newcommand",
-        "boldsymbol",
-        "mathtools",
-        "cases",
-        "cancel",
-        "color",
-        "unicode",
-        "extpfeil",
-        "textmacros",
-      ],
-      maxMacros: 1000,
-      maxBuffer: 20 * 1024,
-      formatError: (_jax: unknown, error: Error) => {
-        throw error;
-      },
-    },
-    svg: { fontCache: "none" },
-  });
+  applyPlugin(md, mathjax, MATHJAX_OPTIONS);
 
   for (const type of ["math_inline", "math_block"]) {
-    const render = md.renderer.rules[type]!;
-    md.renderer.rules[type] = (tokens, index, renderOptions, env, renderer) => {
+    const baseRender = md.renderer.rules[type]!;
+    md.renderer.rules[type] = (tokens, index, renderOptions, rawEnv, renderer) => {
+      const env = rawEnv as RenderEnv;
       const token = tokens[index];
       if (token.meta?.renderedMarker) return token.meta.renderedMarker;
       const block = type === "math_block";
-      mathSources.push({ tex: token.content, block });
+      env.mathSources.push({ tex: token.content, block });
       let html: string;
       try {
-        const output = render(tokens, index, renderOptions, env, renderer);
+        const output = baseRender(tokens, index, renderOptions, rawEnv, renderer);
         const error = /data-mjx-error="([^"]+)"/.exec(output);
         if (error) throw new Error(error[1]);
         html = `<${block ? "div" : "span"} class="render-math${block ? " render-math--block" : ""}">${output}</${block ? "div" : "span"}>`;
       } catch (error) {
-        diagnostics.push({
-          sourceFile: context.sourceFile ?? "",
-          slug: context.slug ?? "",
-          line: (token.meta?.sourceLine ?? 0) + (context.lineOffset ?? 0) + 1,
+        env.diagnostics.push({
+          sourceFile: env.context.sourceFile ?? "",
+          slug: env.context.slug ?? "",
+          line: (token.meta?.sourceLine ?? 0) + (env.context.lineOffset ?? 0) + 1,
           formula: token.content,
           message:
             error && typeof error === "object" && "message" in error
@@ -203,34 +173,69 @@ export async function renderArticleMarkdown(
         const raw = `${token.markup}${token.content}${token.markup}`;
         html = `<${block ? "div" : "span"} class="render-math-error" role="note" title="公式无法解析，保留原式">${escapeHtml(raw)}</${block ? "div" : "span"}>`;
       }
-      token.meta = { ...token.meta, renderedMarker: protect(html, block) };
+      token.meta = { ...token.meta, renderedMarker: protectFragment(env, html, block) };
       return token.meta.renderedMarker;
     };
   }
-  const renderFence = md.renderer.rules.fence!;
-  md.renderer.rules.fence = (tokens, index, renderOptions, env, renderer) => {
+
+  const baseRenderFence = md.renderer.rules.fence!;
+  md.renderer.rules.fence = (tokens, index, renderOptions, rawEnv, renderer) => {
+    const env = rawEnv as RenderEnv;
     const token = tokens[index];
-    const label = token.info.trim().split(/\s+/)[0] || "text";
+    const parts = token.info.trim().split(/\s+/);
+    const label = parts[0] || "text";
     const originalInfo = token.info;
-    token.info = [
-      languageOf(originalInfo),
-      ...originalInfo.trim().split(/\s+/).slice(1),
-    ].join(" ");
+    token.info = [languageOf(originalInfo), ...parts.slice(1)].join(" ");
     try {
-      const html = renderFence(
-        tokens,
-        index,
-        renderOptions,
-        env,
-        renderer,
-      ).replace("<pre ", `<pre data-language="${escapeHtml(label)}" `);
-      return protect(html, true);
+      const html = baseRenderFence(tokens, index, renderOptions, rawEnv, renderer).replace(
+        "<pre ",
+        `<pre data-language="${escapeHtml(label)}" `,
+      );
+      return protectFragment(env, html, true);
     } finally {
       token.info = originalInfo;
     }
   };
 
-  const env = {};
+  return md;
+}
+
+let sharedRenderMd: MarkdownIt | null = null;
+
+export async function renderArticleMarkdown(markdown: string, context: RenderContext = {}) {
+  const { headings: oldHeadings, tokens: oldTokens } = legacyHeadings(markdown);
+  const highlighter = await getHighlighter();
+
+  // Load any missing fence languages in parallel.
+  const loadedLangs = new Set(highlighter.getLoadedLanguages());
+  const pendingLoads: Promise<unknown>[] = [];
+  for (const token of oldTokens) {
+    if (token.type !== "fence") continue;
+    const language = languageOf(token.info);
+    if (language === "text" || loadedLangs.has(language)) continue;
+    loadedLangs.add(language);
+    let load = languageLoads.get(language);
+    if (!load) {
+      load = highlighter.loadLanguage(language as BundledLanguage);
+      languageLoads.set(language, load);
+    }
+    pendingLoads.push(load);
+  }
+  if (pendingLoads.length > 0) await Promise.all(pendingLoads);
+
+  // Reuse the singleton MathJax + Shiki MarkdownIt unless custom TeX macros require isolation.
+  const md = CUSTOM_TEX_MACRO_RE.test(markdown)
+    ? createRenderMarkdownIt(highlighter)
+    : (sharedRenderMd ??= createRenderMarkdownIt(highlighter));
+
+  const env: RenderEnv = {
+    context,
+    diagnostics: [],
+    mathSources: [],
+    fragments: new Map<string, string>(),
+    prefix: `render-${randomUUID()}-`,
+  };
+
   const tokens = md.parse(markdown, env);
   const toc: GeneratedTocItem[] = [];
   const headingTokens: { item: GeneratedTocItem; children: Token[] }[] = [];
@@ -244,9 +249,7 @@ export async function renderArticleMarkdown(
         ...child.meta,
         sourceLine:
           (token.map?.[0] ?? 0) +
-          (start >= 0
-            ? token.content.slice(0, start).split("\n").length - 1
-            : 0),
+          (start >= 0 ? token.content.slice(0, start).split("\n").length - 1 : 0),
       };
       if (start >= 0) cursor = start + child.content.length + 2;
     }
@@ -256,12 +259,15 @@ export async function renderArticleMarkdown(
     token.attrSet("id", item.id);
     toc.push(item);
     const children = tokens[index + 1]?.children ?? [];
-    if (children.some((child) => child.type === "math_inline"))
+    if (children.some((child) => child.type === "math_inline")) {
       headingTokens.push({ item, children });
+    }
   });
+
   const rawHtml = md.renderer.render(tokens, md.options, env);
   for (const { item, children } of headingTokens) {
-    item.html = finish(
+    item.html = finishHtml(
+      env,
       md.renderer.renderInline(
         children.filter((token) => token.type !== "image"),
         md.options,
@@ -269,5 +275,11 @@ export async function renderArticleMarkdown(
       ),
     ).replace(/<\/?a\b[^>]*>/gi, "");
   }
-  return { html: finish(rawHtml), toc, diagnostics, mathSources };
+
+  return {
+    html: finishHtml(env, rawHtml),
+    toc,
+    diagnostics: env.diagnostics,
+    mathSources: env.mathSources,
+  };
 }
