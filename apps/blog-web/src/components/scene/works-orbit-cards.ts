@@ -1047,8 +1047,10 @@ function createCard(
 ) {
   const canvas = createCanvas();
   let cardTheme = theme;
+  let disposed = false;
   let texture: THREE.CanvasTexture | null = null;
   const redrawWithAvatar = () => {
+    if (disposed) return;
     drawCardTexture(canvas, work, index, cardTheme);
     if (texture) texture.needsUpdate = true;
   };
@@ -1092,10 +1094,17 @@ function createCard(
   return {
     cardMaterial,
     cardMesh,
+    dispose() {
+      disposed = true;
+      texture.dispose();
+      cardMaterial.dispose();
+      glassMaterial.dispose();
+    },
     glassMaterial,
     glassMesh,
     group,
     redrawTexture(nextTheme: ThemeMode) {
+      if (disposed) return;
       cardTheme = nextTheme;
       drawCardTexture(canvas, work, index, nextTheme);
       texture.needsUpdate = true;
@@ -1313,9 +1322,7 @@ export function createWorksOrbitCards({ theme, works }: WorksOrbitCardsOptions):
     },
     dispose() {
       for (const card of cards) {
-        card.texture.dispose();
-        card.cardMaterial.dispose();
-        card.glassMaterial.dispose();
+        card.dispose();
       }
       backdropTexture.dispose();
       cardGeometry.dispose();

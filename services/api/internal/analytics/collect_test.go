@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -174,5 +175,41 @@ func TestRetentionBoundary(t *testing.T) {
 	}
 	if events[0].EventDay != now.AddDate(0, 0, -180).Format("2006-01-02") {
 		t.Fatalf("cutoff=%s", events[0].EventDay)
+	}
+}
+
+func TestCollectConcurrentAcrossDayRollover(t *testing.T) {
+	store := testStore(t)
+	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for i := range 16 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			dayOffset := idx % 2
+			accepted, err := store.Collect(
+				context.Background(),
+				map[string]any{"type": "pageview", "sessionId": "s"},
+				"127.0.0.1",
+				"Chrome/140",
+				base.AddDate(0, 0, dayOffset),
+			)
+			if err != nil || !accepted {
+				errs <- errors.New("unexpected collect failure")
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	events, err := analyticssql.New(store.db.Read).ListEvents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 16 {
+		t.Fatalf("events=%d want 16", len(events))
 	}
 }

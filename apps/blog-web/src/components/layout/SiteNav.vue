@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 import gsap from "gsap";
 import { Flip } from "gsap/Flip";
 
@@ -16,6 +16,7 @@ const { theme, toggleThemeAt } = useTheme();
 const isOpen = shallowRef(false);
 const avatarUrl = `${getBaseUrl()}favicon.png`;
 const navRoot = useTemplateRef<HTMLElement>("navRoot");
+const menuToggleButton = useTemplateRef<HTMLButtonElement>("menuToggleButton");
 gsap.registerPlugin(Flip);
 let indicatorMotion: gsap.core.Timeline | null = null;
 let indicatorVersion = 0;
@@ -35,9 +36,31 @@ watch(
   },
   { flush: "pre" },
 );
+function handleEscape(event: KeyboardEvent) {
+  if (event.key === "Escape" && isOpen.value) {
+    isOpen.value = false;
+    menuToggleButton.value?.focus();
+  }
+}
+
+function handleOutsidePointerDown(event: PointerEvent) {
+  if (!isOpen.value || !navRoot.value) return;
+  const target = event.target;
+  if (target instanceof Node && !navRoot.value.contains(target)) {
+    isOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", handleEscape);
+  window.addEventListener("pointerdown", handleOutsidePointerDown);
+});
+
 onBeforeUnmount(() => {
   indicatorVersion++;
   indicatorMotion?.kill();
+  window.removeEventListener("keydown", handleEscape);
+  window.removeEventListener("pointerdown", handleOutsidePointerDown);
 });
 
 const navItems = [
@@ -120,6 +143,7 @@ watch(
     <div data-testid="site-nav-compact" class="pointer-events-auto flex items-center gap-2 lg:hidden">
       <ThemeToggle data-nav-theme-toggle="mobile" :theme="theme" @toggle-theme="handleToggleTheme" />
       <button
+        ref="menuToggleButton"
         aria-label="Toggle Menu"
         :aria-expanded="isOpen"
         aria-controls="site-navigation-menu"
@@ -127,7 +151,7 @@ watch(
         type="button"
         @click="isOpen = !isOpen"
       >
-        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg aria-hidden="true" class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             v-if="isOpen"
             d="M6 18L18 6M6 6l12 12"

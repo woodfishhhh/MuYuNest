@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { buildMarkdownImage, buildPublicImageUrl, type ImageVariantKind } from "@woodfish-nest/shared";
+import { nanoid } from "nanoid";
 import sharp from "sharp";
 
 import type { AppEnv } from "./env.js";
@@ -59,21 +60,27 @@ export async function storeUploadedFile(
   }
 
   const hash = crypto.createHash("sha256").update(rawBytes).digest("hex");
-  const id = `img_${hash.slice(0, 16)}`;
+  const id = `img_${nanoid(12)}`;
   const now = new Date();
   const createdAt = now.toISOString();
   const year = String(now.getUTCFullYear());
   const month = String(now.getUTCMonth() + 1).padStart(2, "0");
 
+  const createdAbsPaths: string[] = [];
   const originalExt = mimeToExt(detectedMime);
   const originalRelativePath = path.join("original", year, month, `${hash}.${originalExt}`).replace(/\\/g, "/");
   const originalAbsPath = resolveUnderRoot(env.imageRoot, originalRelativePath);
-  await mkdir(path.dirname(originalAbsPath), { recursive: true });
-  await writeFile(originalAbsPath, rawBytes);
+  await writeContentAddressedFile(originalAbsPath, rawBytes, createdAbsPaths);
 
   const variants: StoredImageVariant[] = [];
   const sharpInput = sharp(rawBytes, { animated: detectedMime === "image/gif" });
-  const metadata = await sharpInput.metadata();
+  let metadata: sharp.Metadata;
+  try {
+    metadata = await sharpInput.metadata();
+  } catch (error) {
+    await removeCreatedFiles(createdAbsPaths);
+    throw error;
+  }
   const width = metadata.width ?? 0;
   const height = metadata.height ?? 0;
 
@@ -97,8 +104,7 @@ export async function storeUploadedFile(
       const webpBuffer = await sharp(rawBytes).webp({ quality: env.webpQuality }).toBuffer();
       const webpRelativePath = path.join("webp", year, month, `${hash}.webp`).replace(/\\/g, "/");
       const webpAbsPath = resolveUnderRoot(env.imageRoot, webpRelativePath);
-      await mkdir(path.dirname(webpAbsPath), { recursive: true });
-      await writeFile(webpAbsPath, webpBuffer);
+      await writeContentAddressedFile(webpAbsPath, webpBuffer, createdAbsPaths);
 
       const webpMeta = await sharp(webpBuffer).metadata();
       const webpUrl = buildPublicImageUrl(env.publicBaseUrl, webpRelativePath);
@@ -115,8 +121,7 @@ export async function storeUploadedFile(
       const thumbBuffer = await sharp(webpBuffer).resize({ width: 640, withoutEnlargement: true }).toBuffer();
       const thumbRelativePath = path.join("thumbs", year, month, `${hash}.webp`).replace(/\\/g, "/");
       const thumbAbsPath = resolveUnderRoot(env.imageRoot, thumbRelativePath);
-      await mkdir(path.dirname(thumbAbsPath), { recursive: true });
-      await writeFile(thumbAbsPath, thumbBuffer);
+      await writeContentAddressedFile(thumbAbsPath, thumbBuffer, createdAbsPaths);
       const thumbMeta = await sharp(thumbBuffer).metadata();
       const thumbUrl = buildPublicImageUrl(env.publicBaseUrl, thumbRelativePath);
       thumbnailUrl = thumbUrl;
@@ -134,7 +139,7 @@ export async function storeUploadedFile(
       url = webpUrl;
     }
   } catch (error) {
-    await rm(originalAbsPath, { force: true });
+    await removeCreatedFiles(createdAbsPaths);
     throw error;
   }
 
@@ -162,10 +167,27 @@ export function sanitizeDisplayName(input: string) {
   return trimmed.length > 0 ? trimmed.slice(0, 240) : "upload";
 }
 
-function resolveUnderRoot(root: string, relativePath: string) {
+async function writeContentAddressedFile(absPath: string, data: Buffer, createdAbsPaths: string[]) {
+  try {
+    await access(absPath);
+    return;
+  } catch {
+    // Only track files created by this call so a rollback never removes pre-existing content.
+  }
+  await mkdir(path.dirname(absPath), { recursive: true });
+  await writeFile(absPath, data);
+  createdAbsPaths.push(absPath);
+}
+
+async function removeCreatedFiles(absPaths: string[]) {
+  await Promise.all(absPaths.map((absPath) => rm(absPath, { force: true })));
+}
+
+export function resolveUnderRoot(root: string, relativePath: string) {
   const finalPath = path.resolve(root, relativePath);
   const normalizedRoot = path.resolve(root);
-  if (!finalPath.startsWith(normalizedRoot)) {
+  const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : `${normalizedRoot}${path.sep}`;
+  if (finalPath !== normalizedRoot && !finalPath.startsWith(prefix)) {
     throw new Error("UPLOAD_INVALID_PATH");
   }
   return finalPath;

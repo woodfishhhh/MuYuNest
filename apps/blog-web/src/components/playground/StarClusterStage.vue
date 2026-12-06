@@ -35,6 +35,7 @@ let width = 1; let height = 1;
 let observer: ResizeObserver | undefined;
 let reduceQuery: MediaQueryList | undefined;
 let reduced = false;
+let onVisibilityChange: (() => void) | undefined;
 const pointer = new THREE.Vector2();
 const smoothPointer = new THREE.Vector2();
 const root = new THREE.Group();
@@ -126,9 +127,10 @@ onMounted(() => {
     reduceQuery.addEventListener("change", setReduced);
 
     function tick(now: number) {
-      if (!scene || !stars || !cube || !mobius || !points) return;
+      frame = 0;
+      if (disposed || document.hidden || !scene || !stars || !cube || !mobius || !points) return;
       const rawDelta = Math.min((now - (previous || now)) / 1000, 0.05); previous = now;
-      const delta = props.paused || reduced || document.hidden ? 0 : rawDelta;
+      const delta = props.paused || reduced ? 0 : rawDelta;
       if (!props.paused && !reduced) smoothPointer.lerp(pointer, 1 - Math.exp(-rawDelta * 3));
       stars.setCollectMode(false, reduced || props.paused); stars.update(delta);
       const view = { camera: scene.camera, width, height, pointer: smoothPointer };
@@ -143,12 +145,30 @@ onMounted(() => {
       scene.render(); cards?.render();
       frame = requestAnimationFrame(tick);
     }
-    frame = requestAnimationFrame(tick);
+    onVisibilityChange = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else if (!disposed && !frame) {
+        previous = 0;
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (!document.hidden) {
+      frame = requestAnimationFrame(tick);
+    }
   } catch { emit("error", "3D 预览未能启动，请检查浏览器是否启用了 WebGL。"); }
 });
 
 onBeforeUnmount(() => {
-  disposed = true; cancelAnimationFrame(frame); observer?.disconnect();
+  disposed = true;
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+  if (onVisibilityChange) document.removeEventListener("visibilitychange", onVisibilityChange);
+  observer?.disconnect();
   reduceQuery?.removeEventListener("change", setReduced);
   cards?.dispose(); stars?.dispose(); cube?.dispose(); mobius?.dispose(); texture?.dispose(); scene?.dispose();
 });

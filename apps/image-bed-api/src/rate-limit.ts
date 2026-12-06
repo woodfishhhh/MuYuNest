@@ -10,9 +10,28 @@ export interface RateLimitRule {
 
 export class InMemoryRateLimiter {
   private readonly buckets = new Map<string, Bucket>();
+  private checksSincePrune = 0;
+
+  public get size() {
+    return this.buckets.size;
+  }
+
+  public pruneExpired(now = Date.now()) {
+    for (const [bucketKey, bucket] of this.buckets) {
+      if (bucket.resetAt <= now) {
+        this.buckets.delete(bucketKey);
+      }
+    }
+  }
 
   public check(key: string, rule: RateLimitRule) {
     const now = Date.now();
+    this.checksSincePrune += 1;
+    if (this.checksSincePrune >= 256 || this.buckets.size > 1024) {
+      this.checksSincePrune = 0;
+      this.pruneExpired(now);
+    }
+
     const existing = this.buckets.get(key);
     if (!existing || existing.resetAt <= now) {
       this.buckets.set(key, {

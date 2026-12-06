@@ -6,6 +6,7 @@ const VISITOR_ID_KEY = "vuecubeblog:visitor-id:v1";
 const REGISTERED_KEY = "vuecubeblog:visitor-registered:v2";
 const API_PATH = "api/visitor-count";
 const LOCK_NAME = "vuecubeblog:visitor-count";
+const REQUEST_TIMEOUT_MS = 8000;
 
 const total = shallowRef<number | null>(null);
 const isLoading = shallowRef(false);
@@ -34,10 +35,23 @@ function readVisitor() {
 async function loadCount() {
   const visitor = readVisitor();
   const shouldRegister = visitor && !visitor.registered;
-  const response = await fetch(`${getBaseUrl()}${API_PATH}${shouldRegister ? "/visit" : ""}`, shouldRegister ? {
-    method: "POST",
-    headers: { "X-Visitor-ID": visitor.id, "X-Visitor-Counted": visitor.counted ? "1" : "0" },
-  } : undefined);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(
+      `${getBaseUrl()}${API_PATH}${shouldRegister ? "/visit" : ""}`,
+      shouldRegister
+        ? {
+            method: "POST",
+            headers: { "X-Visitor-ID": visitor.id, "X-Visitor-Counted": visitor.counted ? "1" : "0" },
+            signal: controller.signal,
+          }
+        : { signal: controller.signal },
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
   if (!response.ok) throw new Error(`Visitor count request failed: ${response.status}`);
   const payload = await response.json() as { total?: number };
   if (typeof payload.total !== "number" || !Number.isFinite(payload.total)) throw new Error("Invalid visitor count");

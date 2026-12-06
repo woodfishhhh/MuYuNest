@@ -34,7 +34,7 @@ import pino from "pino";
 import { ensureScope, hashInviteCode, hashToken, parseScopes, resolveAuthContext, type AuthContext } from "./auth.js";
 import type { AppEnv } from "./env.js";
 import { InMemoryRateLimiter } from "./rate-limit.js";
-import { storeUploadedFile } from "./storage.js";
+import { resolveUnderRoot, storeUploadedFile } from "./storage.js";
 
 type Bindings = {
   Variables: {
@@ -713,7 +713,7 @@ export function createApp(options: CreateAppOptions) {
       return jsonError(c, 403, "AUTH_FORBIDDEN", "Forbidden.");
     }
 
-    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? "100"), 1), 500);
+    const limit = parseBoundedInt(c.req.query("limit"), 100, 1, 500);
     const cursor = c.req.query("cursor");
     const params: Array<string | number> = [];
     const where: string[] = [];
@@ -882,7 +882,11 @@ export function createApp(options: CreateAppOptions) {
       });
       tx();
     } catch (error) {
-      await cleanupStoredFiles(c.get("env"), stored.variants.map((variant) => variant.relativePath));
+      await cleanupStoredFiles(
+        db,
+        c.get("env"),
+        stored.variants.map((variant) => variant.relativePath),
+      );
       c.get("logger").error({ error, requestId: c.get("requestId") }, "db write failed");
       return jsonError(c, 500, "INTERNAL_ERROR", "Failed to save image metadata.");
     }
@@ -914,7 +918,7 @@ export function createApp(options: CreateAppOptions) {
       return jsonError(c, 403, "TOKEN_SCOPE_DENIED", "Token scope does not allow image read.");
     }
 
-    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? "20"), 1), 100);
+    const limit = parseBoundedInt(c.req.query("limit"), 20, 1, 100);
     const cursor = c.req.query("cursor");
     const db = c.get("db");
 
@@ -1267,14 +1271,30 @@ async function readJson(c: AppContext): Promise<unknown | null> {
   }
 }
 
-async function cleanupStoredFiles(env: AppEnv, relativePaths: string[]) {
+function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number) {
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.min(Math.max(Math.trunc(parsed), min), max);
+}
+
+async function cleanupStoredFiles(db: Database.Database, env: AppEnv, relativePaths: string[]) {
+  const hasVariantRef = db.prepare("SELECT 1 FROM image_variants WHERE relative_path = ? LIMIT 1").pluck();
   await Promise.all(
     relativePaths.map(async (relativePath) => {
-      const fullPath = path.resolve(env.imageRoot, relativePath);
-      if (!fullPath.startsWith(path.resolve(env.imageRoot))) {
+      if (hasVariantRef.get(relativePath)) {
         return;
       }
-      await rm(fullPath, { force: true });
+      try {
+        const fullPath = resolveUnderRoot(env.imageRoot, relativePath);
+        await rm(fullPath, { force: true });
+      } catch {
+        // Ignore invalid paths during best-effort cleanup.
+      }
     }),
   );
 }

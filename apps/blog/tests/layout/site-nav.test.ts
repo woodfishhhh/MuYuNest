@@ -104,4 +104,21 @@ describe("SiteNav", () => {
     expect(wrapper.get('[data-nav-group="desktop"] [data-nav-item="blog"]').attributes("aria-current")).toBe("page");
     expect(wrapper.get('[data-testid="site-nav"]').classes()).toContain("site-nav--docs");
   });
+
+  it("closes the mobile menu on Escape and returns focus to the toggle button", async () => {
+    const wrapper = mount(SiteNav, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: RouterLinkStub, ThemeToggle: ThemeToggleStub } },
+    });
+    const toggle = wrapper.get("button[aria-label='Toggle Menu']");
+    await toggle.trigger("click");
+    expect(wrapper.find("#site-navigation-menu").exists()).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find("#site-navigation-menu").exists()).toBe(false);
+    expect(document.activeElement).toBe(toggle.element);
+    wrapper.unmount();
+  });
 });

@@ -9,6 +9,8 @@ import { createApp } from "../src/app";
 import { hashToken } from "../src/auth";
 import { createDatabaseContext } from "../src/db";
 import type { AppEnv } from "../src/env";
+import { InMemoryRateLimiter } from "../src/rate-limit";
+import { resolveUnderRoot } from "../src/storage";
 
 let originalCwd = process.cwd();
 const apiRoot = path.resolve(process.cwd());
@@ -583,5 +585,72 @@ describe("image-bed-api", () => {
       },
     });
     expect(memberLogs.status).toBe(403);
+  });
+
+  it("allows uploading duplicate image bytes without failing or deleting stored files", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const firstOwner = seedToken(fixture, { role: "member", scopes: ["upload", "images:read"] });
+    const secondOwner = seedToken(fixture, { role: "member", scopes: ["upload", "images:read"] });
+    const png = await makeImageBuffer("png");
+
+    const firstResp = await uploadOne(fixture, firstOwner.raw, {
+      bytes: png,
+      name: "first.png",
+      type: "image/png",
+    });
+    expect(firstResp.status).toBe(201);
+    const firstBody = (await firstResp.json()) as { id: string; originalUrl: string; url: string };
+
+    const secondResp = await uploadOne(fixture, secondOwner.raw, {
+      bytes: png,
+      name: "second.png",
+      type: "image/png",
+    });
+    expect(secondResp.status).toBe(201);
+    const secondBody = (await secondResp.json()) as { id: string; originalUrl: string; url: string };
+    expect(secondBody.id).not.toBe(firstBody.id);
+
+    const relOriginal = firstBody.originalUrl.split("/o/")[1];
+    const relWebp = firstBody.url.split("/o/")[1];
+    expect((await stat(path.join(fixture.env.imageRoot, relOriginal))).isFile()).toBe(true);
+    expect((await stat(path.join(fixture.env.imageRoot, relWebp))).isFile()).toBe(true);
+  });
+
+  it("falls back safely when limit query parameter is non-numeric", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const admin = seedToken(fixture, { role: "admin", scopes: ["admin", "upload", "images:read"] });
+    const png = await makeImageBuffer("png");
+    await uploadOne(fixture, admin.raw, {
+      bytes: png,
+      name: "item.png",
+      type: "image/png",
+    });
+
+    const imagesResp = await fixture.request("http://local/api/images?limit=abc", {
+      headers: { Authorization: `Bearer ${admin.raw}` },
+    });
+    expect(imagesResp.status).toBe(200);
+    const imagesBody = (await imagesResp.json()) as { items: Array<{ id: string }> };
+    expect(imagesBody.items).toHaveLength(1);
+
+    const logsResp = await fixture.request("http://local/api/audit-logs?limit=NaN", {
+      headers: { Authorization: `Bearer ${admin.raw}` },
+    });
+    expect(logsResp.status).toBe(200);
+    const logsBody = (await logsResp.json()) as { items: Array<{ action: string }> };
+    expect(logsBody.items.length).toBeGreaterThan(0);
+  });
+
+  it("prunes expired rate-limiter buckets and enforces strict root containment", () => {
+    const limiter = new InMemoryRateLimiter();
+    limiter.check("expired-ip", { max: 5, windowMs: 100 });
+    expect(limiter.size).toBe(1);
+    limiter.pruneExpired(Date.now() + 1000);
+    expect(limiter.size).toBe(0);
+
+    const root = path.resolve(os.tmpdir(), "image-root-test");
+    expect(() => resolveUnderRoot(root, "../image-root-test-escape/a.png")).toThrow("UPLOAD_INVALID_PATH");
   });
 });

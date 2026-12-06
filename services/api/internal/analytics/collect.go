@@ -48,10 +48,12 @@ func (s *Store) Collect(ctx context.Context, payload any, clientIP, userAgent st
 	defer s.maintenance.Unlock()
 	if s.lastCleanupDay != event.EventDay {
 		cutoff := now.AddDate(0, 0, -rawRetentionDays).Format("2006-01-02")
-		if err := analyticssql.New(s.db.Write).DeleteExpiredEvents(ctx, cutoff); err != nil {
-			return false, err
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		err := analyticssql.New(s.db.Write).DeleteExpiredEvents(cleanupCtx, cutoff)
+		cancel()
+		if err == nil {
+			s.lastCleanupDay = event.EventDay
 		}
-		s.lastCleanupDay = event.EventDay
 	}
 	return true, nil
 }

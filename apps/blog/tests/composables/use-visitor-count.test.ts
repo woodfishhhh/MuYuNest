@@ -26,7 +26,9 @@ describe("useVisitorCount", () => {
     const id = window.localStorage.getItem("vuecubeblog:visitor-id:v1");
     expect(id).toMatch(/^[a-f0-9]{32}$/);
     expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count/visit", {
-      method: "POST", headers: { "X-Visitor-ID": id, "X-Visitor-Counted": "0" },
+      method: "POST",
+      headers: { "X-Visitor-ID": id, "X-Visitor-Counted": "0" },
+      signal: expect.any(AbortSignal),
     });
     expect(window.localStorage.getItem("vuecubeblog:visitor-registered:v2")).toBe(id);
     expect(window.localStorage.getItem("vuecubeblog:visitor-counted:v1")).toBe("1");
@@ -48,7 +50,9 @@ describe("useVisitorCount", () => {
     await visitorCount.hydrate();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count", undefined);
+    expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count", {
+      signal: expect.any(AbortSignal),
+    });
     expect(visitorCount.total.value).toBe(44);
     expect(visitorCount.hasError.value).toBe(false);
   });
@@ -70,7 +74,9 @@ describe("useVisitorCount", () => {
     await expect(visitorCount.hydrate()).resolves.toBeUndefined();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count", undefined);
+    expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count", {
+      signal: expect.any(AbortSignal),
+    });
     expect(setSpy).not.toHaveBeenCalled();
     expect(visitorCount.total.value).toBe(6);
     expect(visitorCount.hasError.value).toBe(false);
@@ -81,7 +87,9 @@ describe("useVisitorCount", () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ total: 44, counted: false }) });
     await useVisitorCount().hydrate();
     expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count/visit", {
-      method: "POST", headers: { "X-Visitor-ID": expect.any(String), "X-Visitor-Counted": "1" },
+      method: "POST",
+      headers: { "X-Visitor-ID": expect.any(String), "X-Visitor-Counted": "1" },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -113,7 +121,9 @@ describe("useVisitorCount", () => {
     try {
       await useVisitorCount().hydrate();
       expect(request).toHaveBeenCalledOnce();
-      expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count", undefined);
+      expect(fetchMock).toHaveBeenCalledWith("/api/visitor-count", {
+        signal: expect.any(AbortSignal),
+      });
     } finally { vi.unstubAllGlobals(); }
   });
 
@@ -131,5 +141,27 @@ describe("useVisitorCount", () => {
     expect(visitorCount.total.value).toBe(null);
     expect(visitorCount.hasError.value).toBe(true);
     expect(visitorCount.isLoading.value).toBe(false);
+  });
+
+  it("aborts a stalled request after the timeout and clears loading state", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }));
+
+      const visitorCount = useVisitorCount();
+      const pending = visitorCount.hydrate();
+      expect(visitorCount.isLoading.value).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(8000);
+      await pending;
+
+      expect(visitorCount.total.value).toBe(null);
+      expect(visitorCount.hasError.value).toBe(true);
+      expect(visitorCount.isLoading.value).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
