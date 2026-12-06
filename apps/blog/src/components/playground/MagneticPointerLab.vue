@@ -19,16 +19,19 @@ interface PointerOption {
   name: string;
 }
 
-const LAB_CONFIG: Record<"01" | "02", {
-  title: string;
-  docTitle: string;
-  testId: string;
-  eyebrow: string;
-  heading: string;
-  siblingPath: string;
-  siblingLabel: string;
-  options: readonly PointerOption[];
-}> = {
+const LAB_CONFIG: Record<
+  "01" | "02",
+  {
+    title: string;
+    docTitle: string;
+    testId: string;
+    eyebrow: string;
+    heading: string;
+    siblingPath: string;
+    siblingLabel: string;
+    options: readonly PointerOption[];
+  }
+> = {
   "01": {
     title: "POINTER LAB / 01",
     docTitle: "Magnetic Pointer Playground | Woodfish",
@@ -86,7 +89,9 @@ onMounted(() => {
 <template>
   <main class="pointer-lab" :data-testid="config.testId">
     <header class="pointer-lab__header">
-      <RouterLink :to="getRouteLocationForSiteMode('home')" class="pointer-lab__brand">WOODFISH</RouterLink>
+      <RouterLink :to="getRouteLocationForSiteMode('home')" class="pointer-lab__brand"
+        >WOODFISH</RouterLink
+      >
       <span class="pointer-lab__mono">{{ config.title }}</span>
       <nav aria-label="Playground navigation" class="pointer-lab__actions">
         <RouterLink :to="config.siblingPath">{{ config.siblingLabel }}</RouterLink>
@@ -100,7 +105,9 @@ onMounted(() => {
         <div class="pointer-lab__intro">
           <p class="pointer-lab__mono">{{ config.eyebrow }}</p>
           <h1>{{ config.heading }}</h1>
-          <p class="pointer-lab__active">当前生效：<strong>{{ activeOption.code }} / {{ activeOption.name }}</strong></p>
+          <p class="pointer-lab__active">
+            当前生效：<strong>{{ activeOption.code }} / {{ activeOption.name }}</strong>
+          </p>
         </div>
 
         <div aria-label="磁力光标样式" class="pointer-lab__options" role="radiogroup">
@@ -144,7 +151,13 @@ onMounted(() => {
             <span class="pointer-lab__mono">02 / INTERACTION</span>
             <h2>{{ edition === "01" ? "Orbit Signal" : "Pointer Field" }}</h2>
             <p>克制的线条、轻量高光与黑白场景中的蓝色信号。</p>
-            <button class="pointer-card__btn" data-magnetic-pointer="playground-command" type="button">OPEN CASE</button>
+            <button
+              class="pointer-card__btn"
+              data-magnetic-pointer="playground-command"
+              type="button"
+            >
+              OPEN CASE
+            </button>
           </article>
         </div>
       </section>
@@ -157,8 +170,10 @@ onMounted(() => {
   min-height: 100dvh;
   overflow-x: hidden;
   background:
-    linear-gradient(color-mix(in srgb, var(--stage-fg) 3%, transparent) 1px, transparent 1px) 0 0 / 44px 44px,
-    linear-gradient(90deg, color-mix(in srgb, var(--stage-fg) 3%, transparent) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(color-mix(in srgb, var(--stage-fg) 3%, transparent) 1px, transparent 1px) 0 0 /
+      44px 44px,
+    linear-gradient(90deg, color-mix(in srgb, var(--stage-fg) 3%, transparent) 1px, transparent 1px)
+      0 0 / 44px 44px,
     var(--stage-bg);
   color: var(--stage-fg);
   pointer-events: auto;
@@ -172,11 +187,32 @@ onMounted(() => {
   padding-inline: clamp(1rem, 3vw, 3rem);
   border-bottom: 1px solid var(--border-subtle);
 }
-.pointer-lab__brand { font-size: 1rem; font-weight: 700; color: var(--stage-fg); text-decoration: none; }
-.pointer-lab__mono { color: var(--stage-hint); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.08em; }
-.pointer-lab__actions { display: flex; align-items: center; gap: 1rem; }
-.pointer-lab__actions a { color: var(--stage-hint-strong); font-family: var(--font-mono); font-size: 0.72rem; text-decoration: none; }
-.pointer-lab__actions a:hover { color: var(--accent); }
+.pointer-lab__brand {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--stage-fg);
+  text-decoration: none;
+}
+.pointer-lab__mono {
+  color: var(--stage-hint);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+.pointer-lab__actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.pointer-lab__actions a {
+  color: var(--stage-hint-strong);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-decoration: none;
+}
+.pointer-lab__actions a:hover {
+  color: var(--accent);
+}
 .pointer-lab__body {
   display: grid;
   grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
@@ -185,9 +221,20 @@ onMounted(() => {
   margin: 0 auto;
   padding: clamp(1.5rem, 4vw, 3rem);
 }
-.pointer-lab__intro h1 { margin: 0.35rem 0 0.5rem; font-size: 1.6rem; font-weight: 600; }
-.pointer-lab__active { font-size: 0.82rem; color: var(--stage-hint); }
-.pointer-lab__options { display: grid; gap: 0.65rem; margin-top: 1.25rem; }
+.pointer-lab__intro h1 {
+  margin: 0.35rem 0 0.5rem;
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+.pointer-lab__active {
+  font-size: 0.82rem;
+  color: var(--stage-hint);
+}
+.pointer-lab__options {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1.25rem;
+}
 .pointer-opt {
   display: grid;
   grid-template-columns: 2.6rem 1fr;
@@ -200,13 +247,32 @@ onMounted(() => {
   background: var(--surface-soft);
   color: inherit;
   cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
-.pointer-opt--active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.pointer-opt__copy { display: grid; gap: 0.2rem; }
-.pointer-opt__copy small { color: var(--stage-hint); font-size: 0.78rem; }
-.pointer-lab__stage-meta { display: flex; justify-content: space-between; margin-bottom: 1rem; }
-.pointer-lab__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; }
+.pointer-opt--active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.pointer-opt__copy {
+  display: grid;
+  gap: 0.2rem;
+}
+.pointer-opt__copy small {
+  color: var(--stage-hint);
+  font-size: 0.78rem;
+}
+.pointer-lab__stage-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.pointer-lab__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.25rem;
+}
 .pointer-card {
   display: grid;
   gap: 0.75rem;
@@ -215,9 +281,20 @@ onMounted(() => {
   border-radius: 12px;
   background: var(--surface-1);
 }
-.pointer-card h2 { margin: 0; font-size: 1.25rem; }
-.pointer-card p { margin: 0; color: var(--stage-hint); font-size: 0.88rem; line-height: 1.6; }
-.pointer-card__links { display: flex; gap: 1rem; }
+.pointer-card h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.pointer-card p {
+  margin: 0;
+  color: var(--stage-hint);
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+.pointer-card__links {
+  display: flex;
+  gap: 1rem;
+}
 .pointer-card__links a,
 .pointer-card__btn {
   padding: 0.45rem 0.9rem;
@@ -230,6 +307,8 @@ onMounted(() => {
   cursor: pointer;
 }
 @media (max-width: 820px) {
-  .pointer-lab__body { grid-template-columns: 1fr; }
+  .pointer-lab__body {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

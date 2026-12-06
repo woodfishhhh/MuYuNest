@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import "@/assets/article-rendering.css";
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from "vue";
 
 import ArticleContent from "@/components/article/ArticleContent.vue";
 import { loadPostArticle } from "@/content/posts";
@@ -16,7 +24,9 @@ const closeButtonRef = useTemplateRef<HTMLButtonElement>("closeButtonRef");
 
 const activeSlug = computed(() => siteStore.activePostSlug);
 const isOpen = computed(() => siteStore.mode === "reading" && !!activeSlug.value);
-const dialogLabel = computed(() => (article.value?.title ? `阅读文章：${article.value.title}` : "文章阅读浮层"));
+const dialogLabel = computed(() =>
+  article.value?.title ? `阅读文章：${article.value.title}` : "文章阅读浮层",
+);
 
 let loadToken = 0;
 let previouslyFocused: HTMLElement | null = null;
@@ -36,19 +46,26 @@ async function fetchArticle(slug: string) {
   }
 }
 
-watch(activeSlug, (slug) => {
-  if (!slug) {
-    loadToken++;
-    article.value = null;
-    isLoading.value = loadFailed.value = false;
-    return;
-  }
-  void fetchArticle(slug);
-}, { immediate: true });
+watch(
+  activeSlug,
+  (slug) => {
+    if (!slug) {
+      loadToken++;
+      article.value = null;
+      isLoading.value = loadFailed.value = false;
+      return;
+    }
+    void fetchArticle(slug);
+  },
+  { immediate: true },
+);
 
 watch(isOpen, async (open, wasOpen) => {
   if (open && !wasOpen) {
-    previouslyFocused = typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previouslyFocused =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     await nextTick();
     if (isOpen.value) closeButtonRef.value?.focus();
   } else if (!open && wasOpen) {
@@ -61,7 +78,9 @@ watch(isOpen, async (open, wasOpen) => {
   }
 });
 
-const handleEsc = (event: KeyboardEvent) => { if (event.key === "Escape" && isOpen.value) siteStore.closeReading(); };
+const handleEsc = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && isOpen.value) siteStore.closeReading();
+};
 onMounted(() => window.addEventListener("keydown", handleEsc));
 onBeforeUnmount(() => {
   loadToken++;
@@ -88,25 +107,44 @@ onBeforeUnmount(() => {
       @click="siteStore.closeReading()"
     >
       <svg aria-hidden="true" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M6 18L18 6M6 6l12 12"
+        />
       </svg>
     </button>
 
     <div data-reading-surface class="min-h-full">
       <div v-if="isLoading" class="article-page__status mt-20" role="status">Loading article…</div>
-      <div v-else-if="loadFailed" class="article-page__status article-page__status--empty mt-20" role="alert">
+      <div
+        v-else-if="loadFailed"
+        class="article-page__status article-page__status--empty mt-20"
+        role="alert"
+      >
         <p class="article-page__status-label">Failed to load article</p>
         <p class="article-page__status-text">请检查网络连接后重试。</p>
         <button
           class="mt-4 rounded-full border border-[var(--border-strong)] bg-[var(--surface-1)] px-4 py-2 text-sm text-[var(--stage-fg)] transition-colors hover:border-[var(--accent)]"
           type="button"
           @click="activeSlug && fetchArticle(activeSlug)"
-        >重新加载</button>
+        >
+          重新加载
+        </button>
       </div>
-      <ArticleContent v-else-if="article" :article="article" :overlay="true" :scroll-container="scrollContainerRef" class="mx-auto mt-20 max-w-5xl pb-20" />
+      <ArticleContent
+        v-else-if="article"
+        :article="article"
+        :overlay="true"
+        :scroll-container="scrollContainerRef"
+        class="mx-auto mt-20 max-w-5xl pb-20"
+      />
       <div v-else class="article-page__status article-page__status--empty mt-20">
         <p class="article-page__status-label">Article not found</p>
-        <p class="article-page__status-text">The requested post is unavailable in generated content.</p>
+        <p class="article-page__status-text">
+          The requested post is unavailable in generated content.
+        </p>
       </div>
     </div>
   </div>

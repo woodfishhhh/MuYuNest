@@ -23,7 +23,11 @@ export interface AdaptivePixelRatio {
   noteContextChange: () => void;
 }
 
-interface DowngradeTrial { fromValue: number; baseline: number; steps: number; }
+interface DowngradeTrial {
+  fromValue: number;
+  baseline: number;
+  steps: number;
+}
 
 export function getScenePixelRatioCap(devicePixelRatio: number): number {
   return Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
@@ -44,10 +48,15 @@ export function createAdaptivePixelRatio(initialMax: number): AdaptivePixelRatio
   let trial: DowngradeTrial | null = null;
   let resolutionIneffective = false;
 
-  const restartWindows = () => { sampleCount = windowElapsed = slowWindows = fastWindows = 0; };
+  const restartWindows = () => {
+    sampleCount = windowElapsed = slowWindows = fastWindows = 0;
+  };
 
   function step(direction: -1 | 1) {
-    const next = Math.min(max, Math.max(Math.min(MIN_PIXEL_RATIO, max), value + direction * PIXEL_RATIO_STEP));
+    const next = Math.min(
+      max,
+      Math.max(Math.min(MIN_PIXEL_RATIO, max), value + direction * PIXEL_RATIO_STEP),
+    );
     if (next === value) return null;
     if (lastDirection !== 0 && direction !== lastDirection) directionChanges += 1;
     lastDirection = direction;
@@ -62,7 +71,10 @@ export function createAdaptivePixelRatio(initialMax: number): AdaptivePixelRatio
       } else {
         if (trial.steps < TRIAL_MAX_STEPS) {
           const next = step(-1);
-          if (next !== null) { trial.steps += 1; return next; }
+          if (next !== null) {
+            trial.steps += 1;
+            return next;
+          }
         }
         value = trial.fromValue;
         trial = null;
@@ -93,13 +105,20 @@ export function createAdaptivePixelRatio(initialMax: number): AdaptivePixelRatio
   }
 
   return {
-    get value() { return value; },
+    get value() {
+      return value;
+    },
     sample(interval) {
       if (!(interval > 0) || interval > MAX_SAMPLED_FRAME_INTERVAL) return null;
-      if (!trial && (resolutionIneffective || directionChanges >= MAX_DIRECTION_CHANGES)) return null;
+      if (!trial && (resolutionIneffective || directionChanges >= MAX_DIRECTION_CHANGES))
+        return null;
       samples[sampleCount++] = interval;
       windowElapsed += interval;
-      if ((windowElapsed < ADAPTIVE_SAMPLE_WINDOW_SECONDS || sampleCount < MIN_WINDOW_FRAMES) && sampleCount < MAX_WINDOW_FRAMES) return null;
+      if (
+        (windowElapsed < ADAPTIVE_SAMPLE_WINDOW_SECONDS || sampleCount < MIN_WINDOW_FRAMES) &&
+        sampleCount < MAX_WINDOW_FRAMES
+      )
+        return null;
       const median = samples.subarray(0, sampleCount).sort()[sampleCount >> 1]!;
       sampleCount = windowElapsed = 0;
       return evaluateWindow(median);
@@ -120,6 +139,14 @@ export function createAdaptivePixelRatio(initialMax: number): AdaptivePixelRatio
   };
 }
 
-export function shouldSkipSceneFrame(now: number, lastRenderedAt: number | null, minInterval: number): boolean {
-  return minInterval > 0 && lastRenderedAt !== null && now - lastRenderedAt < minInterval - FRAME_INTERVAL_TOLERANCE;
+export function shouldSkipSceneFrame(
+  now: number,
+  lastRenderedAt: number | null,
+  minInterval: number,
+): boolean {
+  return (
+    minInterval > 0 &&
+    lastRenderedAt !== null &&
+    now - lastRenderedAt < minInterval - FRAME_INTERVAL_TOLERANCE
+  );
 }

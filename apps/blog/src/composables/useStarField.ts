@@ -44,7 +44,8 @@ if (uLensStrength > 0.001 && gl_Position.w > 0.0) {
 const wrapStarZ = (value: number) =>
   value >= STAR_FIELD_BACK_Z && value <= STAR_FIELD_FRONT_Z
     ? value
-    : STAR_FIELD_BACK_Z + THREE.MathUtils.euclideanModulo(value - STAR_FIELD_BACK_Z, STAR_FIELD_DEPTH);
+    : STAR_FIELD_BACK_Z +
+      THREE.MathUtils.euclideanModulo(value - STAR_FIELD_BACK_Z, STAR_FIELD_DEPTH);
 
 export interface StarField {
   group: THREE.Group;
@@ -79,9 +80,18 @@ export function useStarField(
   const geometry = new THREE.BufferGeometry();
   const starOpacity = new Float32Array(count).fill(1);
   const starSizes = new Float32Array(count).fill(1);
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute("starOpacity", new THREE.BufferAttribute(starOpacity, 1).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute("starSize", new THREE.BufferAttribute(starSizes, 1).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage),
+  );
+  geometry.setAttribute(
+    "starOpacity",
+    new THREE.BufferAttribute(starOpacity, 1).setUsage(THREE.DynamicDrawUsage),
+  );
+  geometry.setAttribute(
+    "starSize",
+    new THREE.BufferAttribute(starSizes, 1).setUsage(THREE.DynamicDrawUsage),
+  );
 
   const clusters = settings
     ? "count" in settings
@@ -93,8 +103,14 @@ export function useStarField(
   let warpIntensity = 0;
 
   const material = new THREE.PointsMaterial({
-    color: 0xfcfcfc, size: 0.05, sizeAttenuation: true,
-    transparent: true, depthWrite: false, map: circleTexture, alphaTest: 0.1, blending: THREE.AdditiveBlending,
+    color: 0xfcfcfc,
+    size: 0.05,
+    sizeAttenuation: true,
+    transparent: true,
+    depthWrite: false,
+    map: circleTexture,
+    alphaTest: 0.1,
+    blending: THREE.AdditiveBlending,
   });
   const starUniforms = {
     uLensCenter: { value: new THREE.Vector2() },
@@ -104,12 +120,13 @@ export function useStarField(
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, starUniforms);
-    shader.vertexShader = STAR_VERTEX_PARS + shader.vertexShader
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvStarOpacity = starOpacity;")
-      .replace("#include <project_vertex>", `#include <project_vertex>\n${STAR_LENS_VERTEX}`)
-      .replace("gl_PointSize = size;", "gl_PointSize = size * starSize * starLensGain;");
-    shader.fragmentShader =
-      `varying float vStarOpacity;\n${shader.fragmentShader.replace("#include <alphatest_fragment>", "diffuseColor.a *= vStarOpacity;\n#include <alphatest_fragment>")}`;
+    shader.vertexShader =
+      STAR_VERTEX_PARS +
+      shader.vertexShader
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvStarOpacity = starOpacity;")
+        .replace("#include <project_vertex>", `#include <project_vertex>\n${STAR_LENS_VERTEX}`)
+        .replace("gl_PointSize = size;", "gl_PointSize = size * starSize * starLensGain;");
+    shader.fragmentShader = `varying float vStarOpacity;\n${shader.fragmentShader.replace("#include <alphatest_fragment>", "diffuseColor.a *= vStarOpacity;\n#include <alphatest_fragment>")}`;
   };
 
   const points = new THREE.Points(geometry, material);
@@ -123,14 +140,21 @@ export function useStarField(
       material.blending = blending;
       material.needsUpdate = true;
     },
-    setOpacity(alpha) { material.opacity = THREE.MathUtils.clamp(alpha, 0, 1); },
-    setWarpIntensity(value) { warpIntensity = THREE.MathUtils.clamp(value, -1, 1); },
+    setOpacity(alpha) {
+      material.opacity = THREE.MathUtils.clamp(alpha, 0, 1);
+    },
+    setWarpIntensity(value) {
+      warpIntensity = THREE.MathUtils.clamp(value, -1, 1);
+    },
     setLens(center, strength, aspect) {
       starUniforms.uLensCenter.value.copy(center);
       starUniforms.uLensStrength.value = THREE.MathUtils.clamp(strength, 0, 1);
       starUniforms.uLensAspect.value = aspect > 0 ? aspect : 1;
     },
-    setCollectMode(active, reduced = false) { reducedMotion = reduced; collectActive = active; },
+    setCollectMode(active, reduced = false) {
+      reducedMotion = reduced;
+      collectActive = active;
+    },
     update(delta, view) {
       const magnitude = Math.abs(warpIntensity);
       if (!reducedMotion) group.rotation.z -= delta * (1 / 55 + magnitude / 20);
@@ -153,6 +177,9 @@ export function useStarField(
         geometry.attributes.starSize.needsUpdate = true;
       }
     },
-    dispose() { geometry.dispose(); material.dispose(); },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+    },
   };
 }

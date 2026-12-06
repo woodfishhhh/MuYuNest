@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, reactive, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  reactive,
+  watch,
+} from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import gsap from "gsap";
 
@@ -13,37 +21,71 @@ import { useSiteStore, type SiteMode } from "@/stores/site";
 import { resolveSiteModeFromRoute } from "@/utils/site-mode";
 
 declare const __BLOG_WEB_OUTLET__: string | undefined;
-const useRouterView = typeof __BLOG_WEB_OUTLET__ === "string" && __BLOG_WEB_OUTLET__ === "RouterView";
+const useRouterView =
+  typeof __BLOG_WEB_OUTLET__ === "string" && __BLOG_WEB_OUTLET__ === "RouterView";
 
-const ThreeSceneCanvas = defineAsyncComponent(() => import("@/components/scene/ThreeSceneCanvas.vue"));
+const ThreeSceneCanvas = defineAsyncComponent(
+  () => import("@/components/scene/ThreeSceneCanvas.vue"),
+);
 const HomeView = defineAsyncComponent(() => import("@/views/HomeView.vue"));
 
-interface Snapshot { routeName: string | null; siteMode: SiteMode; activePostSlug: string | null; }
+interface Snapshot {
+  routeName: string | null;
+  siteMode: SiteMode;
+  activePostSlug: string | null;
+}
 
-const HOME_ROUTE_NAMES = new Set(["home", "author", "author-page", "author-page-root", "friend", "works"]);
+const HOME_ROUTE_NAMES = new Set([
+  "home",
+  "author",
+  "author-page",
+  "author-page-root",
+  "friend",
+  "works",
+]);
 const SCENE_ROUTE_NAMES = new Set([...HOME_ROUTE_NAMES, "blog", "post"]);
 
 const route = useRoute();
 const router = useRouter();
 const siteStore = useSiteStore();
-const docsPage = reactive<DocsPageState>({ owner: null, topics: [], currentSlug: "", ready: false });
+const docsPage = reactive<DocsPageState>({
+  owner: null,
+  topics: [],
+  currentSlug: "",
+  ready: false,
+});
 provide(docsPageKey, docsPage);
 
 const routeNameStr = computed(() => (typeof route.name === "string" ? route.name : ""));
 const isDocsRoute = computed(() => route.name === "blog" || route.name === "post");
 const isHomeRoute = computed(() => HOME_ROUTE_NAMES.has(routeNameStr.value));
 const isSceneRoute = computed(() => SCENE_ROUTE_NAMES.has(routeNameStr.value));
-const activeNavPage = computed(() => (route.name === "post" ? "blog" : (resolveSiteModeFromRoute(route) ?? undefined)));
+const activeNavPage = computed(() =>
+  route.name === "post" ? "blog" : (resolveSiteModeFromRoute(route) ?? undefined),
+);
 
 let finishDeparture: (() => void) | undefined;
 const removeDepartureGuard = router?.beforeEach((to, from) => {
   finishDeparture?.();
-  if (!isDocsPath(to.path) || isDocsPath(from.path) || !from.name || reducedDocsMotion() || to.name === "blog") return;
+  if (
+    !isDocsPath(to.path) ||
+    isDocsPath(from.path) ||
+    !from.name ||
+    reducedDocsMotion() ||
+    to.name === "blog"
+  )
+    return;
   const stage = document.querySelector<HTMLElement>("[data-route-stage]");
   if (!stage) return;
   return new Promise<void>((resolve) => {
     const context = gsap.context(() => {
-      gsap.to(stage, { scale: 0.985, opacity: 0.18, duration: 0.16, ease: "power2.in", onComplete: () => finishDeparture?.() });
+      gsap.to(stage, {
+        scale: 0.985,
+        opacity: 0.18,
+        duration: 0.16,
+        ease: "power2.in",
+        onComplete: () => finishDeparture?.(),
+      });
     });
     finishDeparture = () => {
       context.revert();
@@ -53,14 +95,34 @@ const removeDepartureGuard = router?.beforeEach((to, from) => {
   });
 });
 
-watch(() => route.path, (_to, from) => { docsArrival.fromPath = from; }, { flush: "sync" });
-watch(routeNameStr, (name) => { if (HOME_ROUTE_NAMES.has(name)) document.title = "WoodFishNest | 木鱼的鱼窝"; }, { immediate: true });
+watch(
+  () => route.path,
+  (_to, from) => {
+    docsArrival.fromPath = from;
+  },
+  { flush: "sync" },
+);
+watch(
+  routeNameStr,
+  (name) => {
+    if (HOME_ROUTE_NAMES.has(name)) document.title = "WoodFishNest | 木鱼的鱼窝";
+  },
+  { immediate: true },
+);
 
 let initialized = false;
-let previousSnapshot: Snapshot = { routeName: null, siteMode: siteStore.mode, activePostSlug: siteStore.activePostSlug };
+let previousSnapshot: Snapshot = {
+  routeName: null,
+  siteMode: siteStore.mode,
+  activePostSlug: siteStore.activePostSlug,
+};
 
 onMounted(() => {
-  previousSnapshot = { routeName: routeNameStr.value || null, siteMode: siteStore.mode, activePostSlug: siteStore.activePostSlug };
+  previousSnapshot = {
+    routeName: routeNameStr.value || null,
+    siteMode: siteStore.mode,
+    activePostSlug: siteStore.activePostSlug,
+  };
 });
 
 watch(
@@ -126,15 +188,35 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.route-transition-shell { position: relative; min-height: 100dvh; }
-.route-transition-stage { position: relative; min-height: 100dvh; z-index: 2; pointer-events: none; }
-.route-transition-scrim { position: fixed; inset: 0; z-index: 120; pointer-events: none; opacity: 0; background: var(--route-transition-scrim-bg); }
+.route-transition-shell {
+  position: relative;
+  min-height: 100dvh;
+}
+.route-transition-stage {
+  position: relative;
+  min-height: 100dvh;
+  z-index: 2;
+  pointer-events: none;
+}
+.route-transition-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--route-transition-scrim-bg);
+}
 .route-transition-blade {
   position: fixed;
   inset: -12% -20%;
   z-index: 121;
   pointer-events: none;
   opacity: 0;
-  background: linear-gradient(100deg, transparent 22%, rgba(255, 255, 255, 0.18) 50%, transparent 78%);
+  background: linear-gradient(
+    100deg,
+    transparent 22%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 78%
+  );
 }
 </style>

@@ -1,7 +1,17 @@
 import * as THREE from "three";
 
-export interface MobiusDataParams { segmentsU: number; segmentsV: number; radius: number; width: number; }
-export interface MobiusData { params: MobiusDataParams; positions: Float32Array; edges: number[]; triangles: number[]; }
+export interface MobiusDataParams {
+  segmentsU: number;
+  segmentsV: number;
+  radius: number;
+  width: number;
+}
+export interface MobiusData {
+  params: MobiusDataParams;
+  positions: Float32Array;
+  edges: number[];
+  triangles: number[];
+}
 
 export interface MobiusStrip {
   group: THREE.Group;
@@ -37,8 +47,10 @@ export function generateMobiusData(overrides: Partial<MobiusDataParams> = {}): M
 
   for (let u = 0; u < segmentsU; u++) {
     const theta = (u / segmentsU) * Math.PI * 2;
-    const cosHalf = Math.cos(theta * 0.5), sinHalf = Math.sin(theta * 0.5);
-    const cosTheta = Math.cos(theta), sinTheta = Math.sin(theta);
+    const cosHalf = Math.cos(theta * 0.5),
+      sinHalf = Math.sin(theta * 0.5);
+    const cosTheta = Math.cos(theta),
+      sinTheta = Math.sin(theta);
     const nextU = (u + 1) % segmentsU;
 
     for (let v = 0; v < segmentsV; v++) {
@@ -71,7 +83,12 @@ export function useMobiusStrip(): MobiusStrip {
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(edges);
 
-  const lineMaterial = new THREE.LineBasicMaterial({ color: 0x121212, transparent: true, opacity: 1, depthWrite: false });
+  const lineMaterial = new THREE.LineBasicMaterial({
+    color: 0x121212,
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+  });
   const line = new THREE.LineSegments(geometry, lineMaterial);
   line.renderOrder = 40;
   group.add(line);
@@ -85,7 +102,12 @@ export function useMobiusStrip(): MobiusStrip {
   const hitMesh = new THREE.Mesh(hitMeshGeometry, hitMeshMaterial);
   group.add(hitMesh);
 
-  const occluderMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: true, depthWrite: true, side: THREE.DoubleSide });
+  const occluderMaterial = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+  });
   const occluder = new THREE.Mesh(occluderGeometry, occluderMaterial);
   occluder.name = "mobius-depth-occluder";
   occluder.renderOrder = 70;
@@ -117,13 +139,25 @@ export function useMobiusStrip(): MobiusStrip {
   }
 
   return {
-    group, line, hitMesh, occluder, update,
-    lerpColor(target, factor) { lineMaterial.color.lerp(target, factor); },
-    setOpacity(alpha) { lineMaterial.opacity = THREE.MathUtils.clamp(alpha, 0, 1); },
+    group,
+    line,
+    hitMesh,
+    occluder,
+    update,
+    lerpColor(target, factor) {
+      lineMaterial.color.lerp(target, factor);
+    },
+    setOpacity(alpha) {
+      lineMaterial.opacity = THREE.MathUtils.clamp(alpha, 0, 1);
+    },
     setInteractionIntensity(value) {
       const next = THREE.MathUtils.clamp(value, 0, 1);
       if (next > 0 && interactionIntensity <= 0) {
-        group.rotation.set(wrapAngle(group.rotation.x), wrapAngle(group.rotation.y), wrapAngle(group.rotation.z));
+        group.rotation.set(
+          wrapAngle(group.rotation.x),
+          wrapAngle(group.rotation.y),
+          wrapAngle(group.rotation.z),
+        );
         interactionPose = {
           x: resolveNearestMobiusPoseAngle(group.rotation.x, MOBIUS_RING_POSE.x),
           y: resolveNearestMobiusPoseAngle(group.rotation.y, MOBIUS_RING_POSE.y),
@@ -133,6 +167,15 @@ export function useMobiusStrip(): MobiusStrip {
       }
       interactionIntensity = next;
     },
-    dispose() { [geometry, lineMaterial, hitMeshGeometry, hitMeshMaterial, occluderGeometry, occluderMaterial].forEach((r) => r.dispose()); },
+    dispose() {
+      [
+        geometry,
+        lineMaterial,
+        hitMeshGeometry,
+        hitMeshMaterial,
+        occluderGeometry,
+        occluderMaterial,
+      ].forEach((r) => r.dispose());
+    },
   };
 }

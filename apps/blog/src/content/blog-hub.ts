@@ -192,8 +192,7 @@ export function sortBlogPosts(posts: PostSummary[], sortKey: BlogSortKey = "late
       if (sortKey === "oldest") return publishedTime(left) - publishedTime(right);
       if (sortKey === "reading-time") {
         return (
-          right.readingMinutes - left.readingMinutes ||
-          publishedTime(right) - publishedTime(left)
+          right.readingMinutes - left.readingMinutes || publishedTime(right) - publishedTime(left)
         );
       }
       if (sortKey === "alphabetical") return titleCollator.compare(left.title, right.title);

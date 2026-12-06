@@ -5,7 +5,19 @@ import type { Plugin } from "vite";
 
 const webSrcRoot = fileURLToPath(new URL("../src", import.meta.url));
 const blogSrcRoot = fileURLToPath(new URL("../../blog/src", import.meta.url));
-const EXTENSIONS = ["", ".ts", ".tsx", ".mts", ".js", ".mjs", ".vue", ".json", ".css", "/index.ts", "/index.js"];
+const EXTENSIONS = [
+  "",
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".js",
+  ".mjs",
+  ".vue",
+  ".json",
+  ".css",
+  "/index.ts",
+  "/index.js",
+];
 
 function resolveInRoot(root: string, rel: string): string | null {
   for (const ext of EXTENSIONS) {

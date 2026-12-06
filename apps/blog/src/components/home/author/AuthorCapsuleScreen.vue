@@ -11,24 +11,46 @@ const skillsRef = shallowRef(props.skills);
 const activeRef = computed(() => props.active);
 
 const NIGHT_INVERTED_ICON_TITLES = new Set([
-  "Drizzle ORM", "Express", "GitHub Actions", "Hono", "MCP", "Matter.js",
-  "Nginx", "Next.js", "Prisma", "shadcn/ui", "TanStack Start", "Three.js", "Turborepo", "Zod",
+  "Drizzle ORM",
+  "Express",
+  "GitHub Actions",
+  "Hono",
+  "MCP",
+  "Matter.js",
+  "Nginx",
+  "Next.js",
+  "Prisma",
+  "shadcn/ui",
+  "TanStack Start",
+  "Three.js",
+  "Turborepo",
+  "Zod",
 ]);
 
 const { activateSkill } = useMatterCapsules({ active: activeRef, sceneRef, skills: skillsRef });
 </script>
 
 <template>
-  <section class="author-screen author-screen--fullbleed" data-author-screen data-testid="author-screen-capsules">
+  <section
+    class="author-screen author-screen--fullbleed"
+    data-author-screen
+    data-testid="author-screen-capsules"
+  >
     <div class="author-screen__shell">
-      <article class="author-screen__panel author-screen__panel--poster author-screen__panel--capsules">
+      <article
+        class="author-screen__panel author-screen__panel--poster author-screen__panel--capsules"
+      >
         <div ref="scene" class="author-capsules__field" data-author-reveal>
           <div class="author-capsules__watermark" aria-hidden="true">
             <div class="watermark-outline">TECH STACK</div>
             <div class="watermark-cn">技术栈</div>
           </div>
 
-          <div class="author-capsule author-capsule--dropzone" data-author-dropzone aria-label="这是什么?">
+          <div
+            class="author-capsule author-capsule--dropzone"
+            data-author-dropzone
+            aria-label="这是什么?"
+          >
             <span class="author-capsule__label">这是什么?</span>
           </div>
 
@@ -47,7 +69,9 @@ const { activateSkill } = useMatterCapsules({ active: activeRef, sceneRef, skill
               :src="skill.img"
               draggable="false"
               class="author-capsule__icon"
-              :class="{ 'author-capsule__icon--night-invert': NIGHT_INVERTED_ICON_TITLES.has(skill.title) }"
+              :class="{
+                'author-capsule__icon--night-invert': NIGHT_INVERTED_ICON_TITLES.has(skill.title),
+              }"
             />
             <span class="author-capsule__label">{{ skill.title }}</span>
           </button>
@@ -144,11 +168,15 @@ const { activateSkill } = useMatterCapsules({ active: activeRef, sceneRef, skill
 .author-capsule:hover,
 .author-capsule.is-snap-preview,
 .author-capsule--dropzone.is-snap-active {
-  box-shadow: var(--author-capsule-shadow), inset 0 0 0 2px var(--author-capsule-hover-ring);
+  box-shadow:
+    var(--author-capsule-shadow),
+    inset 0 0 0 2px var(--author-capsule-hover-ring);
   border-color: var(--author-capsule-hover-border);
 }
 
-.author-capsule:active { cursor: grabbing; }
+.author-capsule:active {
+  cursor: grabbing;
+}
 
 .author-capsule__icon {
   width: 1.2rem;
@@ -159,7 +187,9 @@ const { activateSkill } = useMatterCapsules({ active: activeRef, sceneRef, skill
   transition: filter 0.2s ease;
 }
 
-:root[data-theme="night"] .author-capsule__icon--night-invert { filter: invert(1) brightness(1.12); }
+:root[data-theme="night"] .author-capsule__icon--night-invert {
+  filter: invert(1) brightness(1.12);
+}
 
 .author-capsule__label {
   font-size: 0.9rem;
@@ -182,29 +212,50 @@ const { activateSkill } = useMatterCapsules({ active: activeRef, sceneRef, skill
   visibility: hidden;
   cursor: default;
   pointer-events: none;
-  transform: translate(var(--dropzone-magnet-x, 0px), calc(6px + var(--dropzone-magnet-y, 0px))) scale(var(--dropzone-magnet-scale, 0.96));
-  transition: opacity 0.16s ease, visibility 0s linear 0.16s, transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transform: translate(var(--dropzone-magnet-x, 0px), calc(6px + var(--dropzone-magnet-y, 0px)))
+    scale(var(--dropzone-magnet-scale, 0.96));
+  transition:
+    opacity 0.16s ease,
+    visibility 0s linear 0.16s,
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .author-capsule--dropzone.is-dropzone-visible {
   opacity: 1;
   visibility: visible;
   transition-delay: 0s;
-  transform: translate(var(--dropzone-magnet-x, 0px), var(--dropzone-magnet-y, 0px)) scale(var(--dropzone-magnet-scale, 1));
+  transform: translate(var(--dropzone-magnet-x, 0px), var(--dropzone-magnet-y, 0px))
+    scale(var(--dropzone-magnet-scale, 1));
 }
 
 .author-capsule--dropzone.is-dropzone-visible.is-snap-active {
-  transform: translate(var(--dropzone-magnet-x, 0px), var(--dropzone-magnet-y, 0px)) scale(var(--dropzone-magnet-scale, 1.02));
+  transform: translate(var(--dropzone-magnet-x, 0px), var(--dropzone-magnet-y, 0px))
+    scale(var(--dropzone-magnet-scale, 1.02));
 }
 
 .author-capsule--dropzone.is-dropzone-visible.is-snap-locked {
-  transform: translate(var(--dropzone-magnet-x, 0px), var(--dropzone-magnet-y, 0px)) scale(var(--dropzone-magnet-scale, 1.04));
+  transform: translate(var(--dropzone-magnet-x, 0px), var(--dropzone-magnet-y, 0px))
+    scale(var(--dropzone-magnet-scale, 1.04));
 }
 
 @media (max-width: 767px) {
-  .author-capsule { min-width: 3.6rem; padding: 0.36rem 0.46rem; gap: 0.36rem; }
-  .author-capsule__label { font-size: 0.5rem; }
-  .author-capsule__icon { width: 1.6rem; height: 1.6rem; }
-  .author-capsule--dropzone { top: clamp(4.6rem, 9vh, 6rem); right: 0.9rem; }
+  .author-capsule {
+    min-width: 3.6rem;
+    padding: 0.36rem 0.46rem;
+    gap: 0.36rem;
+  }
+  .author-capsule__label {
+    font-size: 0.5rem;
+  }
+  .author-capsule__icon {
+    width: 1.6rem;
+    height: 1.6rem;
+  }
+  .author-capsule--dropzone {
+    top: clamp(4.6rem, 9vh, 6rem);
+    right: 0.9rem;
+  }
 }
 </style>

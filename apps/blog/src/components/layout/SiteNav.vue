@@ -30,7 +30,8 @@ const navItems = [
   { id: "friend", label: "Friend", to: getRouteLocationForSiteMode("friend") },
 ] as const;
 
-const isActive = (id: (typeof navItems)[number]["id"]) => (props.activePage ?? siteStore.mode) === id;
+const isActive = (id: (typeof navItems)[number]["id"]) =>
+  (props.activePage ?? siteStore.mode) === id;
 
 watch(
   () => props.activePage ?? siteStore.mode,
@@ -38,17 +39,33 @@ watch(
     const version = ++indicatorVersion;
     indicatorMotion?.progress(1).kill();
     const old = navRoot.value?.querySelector<HTMLElement>("[data-testid='nav-active-indicator']");
-    if (!old || !old.getBoundingClientRect().width || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (
+      !old ||
+      !old.getBoundingClientRect().width ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
     const state = Flip.getState(old);
     await nextTick();
     if (version !== indicatorVersion) return;
     const next = navRoot.value?.querySelector<HTMLElement>("[data-testid='nav-active-indicator']");
-    if (next) indicatorMotion = Flip.from(state, { targets: next, duration: 0.4, ease: "power3.out", scale: true });
+    if (next)
+      indicatorMotion = Flip.from(state, {
+        targets: next,
+        duration: 0.4,
+        ease: "power3.out",
+        scale: true,
+      });
   },
   { flush: "pre" },
 );
 
-watch(() => props.activePage, () => { isOpen.value = false; });
+watch(
+  () => props.activePage,
+  () => {
+    isOpen.value = false;
+  },
+);
 
 function handleEscape(event: KeyboardEvent) {
   if (event.key === "Escape" && isOpen.value) {
@@ -58,7 +75,12 @@ function handleEscape(event: KeyboardEvent) {
 }
 
 function handleOutsidePointerDown(event: PointerEvent) {
-  if (isOpen.value && navRoot.value && event.target instanceof Node && !navRoot.value.contains(event.target)) {
+  if (
+    isOpen.value &&
+    navRoot.value &&
+    event.target instanceof Node &&
+    !navRoot.value.contains(event.target)
+  ) {
     isOpen.value = false;
   }
 }
@@ -91,7 +113,10 @@ onBeforeUnmount(() => {
     ref="navRoot"
     aria-label="站点导航"
     data-testid="site-nav"
-    :class="{ 'site-nav--docs': props.documentation, 'site-nav--blog': props.documentation || siteStore.mode === 'blog' }"
+    :class="{
+      'site-nav--docs': props.documentation,
+      'site-nav--blog': props.documentation || siteStore.mode === 'blog',
+    }"
     class="site-nav-gradient pointer-events-none fixed left-0 top-0 z-50 flex w-full items-center justify-between p-4 sm:p-6"
   >
     <div class="pointer-events-auto flex items-center gap-3">
@@ -115,7 +140,11 @@ onBeforeUnmount(() => {
           :to="item.to"
           :aria-current="isActive(item.id) ? 'page' : undefined"
           :data-nav-item="item.id"
-          :class="isActive(item.id) ? 'text-[var(--accent)]' : 'text-[var(--stage-hint)] hover:text-[var(--stage-fg)]'"
+          :class="
+            isActive(item.id)
+              ? 'text-[var(--accent)]'
+              : 'text-[var(--stage-hint)] hover:text-[var(--stage-fg)]'
+          "
           class="relative text-sm uppercase tracking-widest transition-colors"
           @click="handleNav"
         >
@@ -128,11 +157,22 @@ onBeforeUnmount(() => {
           />
         </RouterLink>
       </div>
-      <ThemeToggle data-nav-theme-toggle="desktop" :theme="theme" @toggle-theme="handleToggleTheme" />
+      <ThemeToggle
+        data-nav-theme-toggle="desktop"
+        :theme="theme"
+        @toggle-theme="handleToggleTheme"
+      />
     </div>
 
-    <div data-testid="site-nav-compact" class="pointer-events-auto flex items-center gap-2 lg:hidden">
-      <ThemeToggle data-nav-theme-toggle="mobile" :theme="theme" @toggle-theme="handleToggleTheme" />
+    <div
+      data-testid="site-nav-compact"
+      class="pointer-events-auto flex items-center gap-2 lg:hidden"
+    >
+      <ThemeToggle
+        data-nav-theme-toggle="mobile"
+        :theme="theme"
+        @toggle-theme="handleToggleTheme"
+      />
       <button
         ref="menuToggleButton"
         aria-label="Toggle Menu"
@@ -142,8 +182,19 @@ onBeforeUnmount(() => {
         type="button"
         @click="isOpen = !isOpen"
       >
-        <svg aria-hidden="true" class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path :d="isOpen ? 'M6 18L18 6M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+        <svg
+          aria-hidden="true"
+          class="h-6 w-6"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            :d="isOpen ? 'M6 18L18 6M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+          />
         </svg>
       </button>
     </div>
@@ -160,12 +211,20 @@ onBeforeUnmount(() => {
           :to="item.to"
           :aria-current="isActive(item.id) ? 'page' : undefined"
           :data-nav-item="item.id"
-          :class="isActive(item.id) ? 'text-[var(--accent)]' : 'text-[var(--stage-hint)] hover:text-[var(--stage-fg)]'"
+          :class="
+            isActive(item.id)
+              ? 'text-[var(--accent)]'
+              : 'text-[var(--stage-hint)] hover:text-[var(--stage-fg)]'
+          "
           class="relative w-full text-left text-sm uppercase tracking-widest transition-colors"
           @click="handleNav"
         >
           <span>{{ item.label }}</span>
-          <span v-if="isActive(item.id)" data-testid="nav-active-indicator" class="absolute -bottom-1 left-0 h-px w-10 bg-[var(--accent)]" />
+          <span
+            v-if="isActive(item.id)"
+            data-testid="nav-active-indicator"
+            class="absolute -bottom-1 left-0 h-px w-10 bg-[var(--accent)]"
+          />
         </RouterLink>
       </div>
     </Transition>
@@ -174,15 +233,31 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .site-nav-gradient {
-  font-family: "Avenir Next", "IBM Plex Sans", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family:
+    "Avenir Next", "IBM Plex Sans", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   height: 80px;
   padding-block: 20px;
 }
-.site-nav--docs { background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(20px); }
-.site-nav-gradient.site-nav--blog { background: none; backdrop-filter: none; }
-.site-nav__scene-dock { display: block; flex: none; height: 1.75rem; width: 3.15rem; pointer-events: none; }
+.site-nav--docs {
+  background: color-mix(in srgb, var(--background) 92%, transparent);
+  backdrop-filter: blur(20px);
+}
+.site-nav-gradient.site-nav--blog {
+  background: none;
+  backdrop-filter: none;
+}
+.site-nav__scene-dock {
+  display: block;
+  flex: none;
+  height: 1.75rem;
+  width: 3.15rem;
+  pointer-events: none;
+}
 
 @media (max-width: 959px) {
-  .site-nav-gradient { height: 68px; padding-block: 14px; }
+  .site-nav-gradient {
+    height: 68px;
+    padding-block: 14px;
+  }
 }
 </style>

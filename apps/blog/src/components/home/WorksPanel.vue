@@ -19,19 +19,23 @@ const isWideLayout = shallowRef(
 
 const isDesktopOrbit = computed(() => isWideLayout.value && store.worksViewMode === "orbit");
 const showCaseView = computed(() => !isWideLayout.value);
-const handleMediaChange = (event: MediaQueryListEvent) => { isWideLayout.value = event.matches; };
+const handleMediaChange = (event: MediaQueryListEvent) => {
+  isWideLayout.value = event.matches;
+};
 
 onMounted(() => {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
   mediaQueryList = window.matchMedia(WIDE_LAYOUT_MEDIA_QUERY);
   isWideLayout.value = mediaQueryList.matches;
-  if (typeof mediaQueryList.addEventListener === "function") mediaQueryList.addEventListener("change", handleMediaChange);
+  if (typeof mediaQueryList.addEventListener === "function")
+    mediaQueryList.addEventListener("change", handleMediaChange);
   else mediaQueryList.addListener(handleMediaChange);
 });
 
 onUnmounted(() => {
   if (!mediaQueryList) return;
-  if (typeof mediaQueryList.removeEventListener === "function") mediaQueryList.removeEventListener("change", handleMediaChange);
+  if (typeof mediaQueryList.removeEventListener === "function")
+    mediaQueryList.removeEventListener("change", handleMediaChange);
   else mediaQueryList.removeListener(handleMediaChange);
 });
 </script>
@@ -53,7 +57,9 @@ onUnmounted(() => {
     <ul v-if="isWideLayout" class="works-panel__a11y-links" aria-label="作品链接">
       <li v-for="work in works" :key="work.slug">
         <a :href="work.liveUrl" rel="noreferrer noopener" target="_blank">{{ work.name }}</a>
-        <a :href="work.githubUrl" rel="noreferrer noopener" target="_blank">{{ work.name }} GitHub</a>
+        <a :href="work.githubUrl" rel="noreferrer noopener" target="_blank"
+          >{{ work.name }} GitHub</a
+        >
       </li>
     </ul>
 
@@ -85,19 +91,41 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.works-panel__title { min-width: 0; }
-.works-panel__toggle { pointer-events: auto; }
-.works-panel__title p { max-width: 40rem; margin: 0; color: var(--stage-hint); font-size: 0.92rem; line-height: 1.8; }
-.works-panel__body { min-height: 0; flex: 1; overflow: auto; pointer-events: auto; }
+.works-panel__title {
+  min-width: 0;
+}
+.works-panel__toggle {
+  pointer-events: auto;
+}
+.works-panel__title p {
+  max-width: 40rem;
+  margin: 0;
+  color: var(--stage-hint);
+  font-size: 0.92rem;
+  line-height: 1.8;
+}
+.works-panel__body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  pointer-events: auto;
+}
 
 .works-case-view-enter-active,
 .works-case-view-leave-active {
-  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
 .works-case-view-enter-from,
-.works-case-view-leave-to { opacity: 0; transform: translateY(0.5rem) scale(0.985); }
-.works-case-view-leave-active { pointer-events: none; }
+.works-case-view-leave-to {
+  opacity: 0;
+  transform: translateY(0.5rem) scale(0.985);
+}
+.works-case-view-leave-active {
+  pointer-events: none;
+}
 
 .works-panel__a11y-links {
   position: absolute;
@@ -130,18 +158,44 @@ onUnmounted(() => {
   pointer-events: auto;
 }
 
-.works-panel__a11y-links:focus-within li { display: contents; }
-.works-panel__a11y-links:focus-within a { flex: none; padding: 0.6rem 0.75rem; color: var(--stage-fg); font-size: 0.76rem; text-decoration: none; }
-.works-panel__a11y-links:focus-within a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.works-panel__a11y-links:focus-within li {
+  display: contents;
+}
+.works-panel__a11y-links:focus-within a {
+  flex: none;
+  padding: 0.6rem 0.75rem;
+  color: var(--stage-fg);
+  font-size: 0.76rem;
+  text-decoration: none;
+}
+.works-panel__a11y-links:focus-within a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 @media (max-width: 1023px) {
-  .works-panel { overflow-y: auto; pointer-events: auto; }
-  .works-panel__header { display: block; pointer-events: auto; padding: 5rem 1.25rem 0; }
-  .works-panel__title p { font-size: 0.88rem; }
-  .works-panel__body { overflow-y: visible; padding: 1rem 1.25rem 4rem; }
+  .works-panel {
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .works-panel__header {
+    display: block;
+    pointer-events: auto;
+    padding: 5rem 1.25rem 0;
+  }
+  .works-panel__title p {
+    font-size: 0.88rem;
+  }
+  .works-panel__body {
+    overflow-y: visible;
+    padding: 1rem 1.25rem 4rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .works-case-view-enter-active, .works-case-view-leave-active { transition: none; }
+  .works-case-view-enter-active,
+  .works-case-view-leave-active {
+    transition: none;
+  }
 }
 </style>

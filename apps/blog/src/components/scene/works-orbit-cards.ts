@@ -155,7 +155,12 @@ const WORKS_ACTION_TEXTURE_RECTS = {
   live: { bottom: 358, left: 512, right: 664, top: 316 },
   github: { bottom: 412, left: 536, right: 664, top: 370 },
 } as const;
-const toLocalRect = (r: { bottom: number; left: number; right: number; top: number }): WorksLocalRect => ({
+const toLocalRect = (r: {
+  bottom: number;
+  left: number;
+  right: number;
+  top: number;
+}): WorksLocalRect => ({
   bottom: (0.5 - r.bottom / TEXTURE_HEIGHT) * CARD_HEIGHT,
   left: (r.left / TEXTURE_WIDTH - 0.5) * CARD_WIDTH,
   right: (r.right / TEXTURE_WIDTH - 0.5) * CARD_WIDTH,
@@ -316,7 +321,11 @@ export function createWorksOrbitCardFrame({
   phaseOffset = 0,
   reducedMotion = false,
 }: WorksOrbitCardFrameOptions): WorksOrbitCardFrame {
-  const angle = (index / Math.max(count, 1)) * TAU - Math.PI * 0.12 + phaseOffset + (reducedMotion ? 0 : elapsed * ORBIT_SPEED);
+  const angle =
+    (index / Math.max(count, 1)) * TAU -
+    Math.PI * 0.12 +
+    phaseOffset +
+    (reducedMotion ? 0 : elapsed * ORBIT_SPEED);
   const depth = Math.sin(angle);
   const frontness = (depth + 1) / 2;
   return {
@@ -355,10 +364,19 @@ export function resolveWorksCaseGridLayout(
 ): WorksCaseGridLayout {
   const safeCount = Math.max(1, Math.floor(count));
   const availW = Math.max(viewport.width - ORBIT_SAFE_AREA.side * 2, 1);
-  const availH = Math.max(viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom - CASE_Y_OFFSET_PX * 2, 1);
+  const availH = Math.max(
+    viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom - CASE_Y_OFFSET_PX * 2,
+    1,
+  );
   const availAspect = availW / availH;
-  const maxCols = Math.min(safeCount, 5, Math.max(1, Math.floor((availW + CASE_GAP_PX) / (248 + CASE_GAP_PX))));
-  let best: (WorksCaseGridLayout & { aspectError: number; emptySlots: number; scale: number }) | null = null;
+  const maxCols = Math.min(
+    safeCount,
+    5,
+    Math.max(1, Math.floor((availW + CASE_GAP_PX) / (248 + CASE_GAP_PX))),
+  );
+  let best:
+    | (WorksCaseGridLayout & { aspectError: number; emptySlots: number; scale: number })
+    | null = null;
 
   for (let columns = 1; columns <= maxCols; columns += 1) {
     const rows = Math.ceil(safeCount / columns);
@@ -372,7 +390,10 @@ export function resolveWorksCaseGridLayout(
       aspectError: Math.abs(Math.log(natW / natH / availAspect)),
       cardHeight,
       cardWidth,
-      centerY: ORBIT_SAFE_AREA.top + (viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom) * 0.5 + CASE_Y_OFFSET_PX * scale,
+      centerY:
+        ORBIT_SAFE_AREA.top +
+        (viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom) * 0.5 +
+        CASE_Y_OFFSET_PX * scale,
       columns,
       count: safeCount,
       emptySlots: columns * rows - safeCount,
@@ -405,11 +426,19 @@ function getCaseSlotFromLayout(index: number, layout: WorksCaseGridLayout): Work
     height: layout.cardHeight,
     width: layout.cardWidth,
     x: -rowW * 0.5 + layout.cardWidth * 0.5 + col * (layout.cardWidth + layout.gap),
-    y: layout.centerY - layout.gridHeight * 0.5 + layout.cardHeight * 0.5 + row * (layout.cardHeight + layout.gap),
+    y:
+      layout.centerY -
+      layout.gridHeight * 0.5 +
+      layout.cardHeight * 0.5 +
+      row * (layout.cardHeight + layout.gap),
   };
 }
 
-export function getWorksCaseGridSlot(index: number, count: number, viewport: { height: number; width: number }) {
+export function getWorksCaseGridSlot(
+  index: number,
+  count: number,
+  viewport: { height: number; width: number },
+) {
   const slot = getCaseSlotFromLayout(index, resolveWorksCaseGridLayout(count, viewport));
   slot.x += viewport.width * 0.5;
   return slot;
@@ -420,27 +449,44 @@ function setCasePositionAndScale(
   slot: WorksCaseGridSlot,
   viewport: { width: number; height: number },
 ) {
-  caseNdc.set((slot.x / Math.max(viewport.width, 1)) * 2 - 1, 1 - (slot.y / Math.max(viewport.height, 1)) * 2);
+  caseNdc.set(
+    (slot.x / Math.max(viewport.width, 1)) * 2 - 1,
+    1 - (slot.y / Math.max(viewport.height, 1)) * 2,
+  );
   scratchRay.setFromCamera(caseNdc, camera);
   casePos.copy(scratchRay.ray.origin).addScaledVector(scratchRay.ray.direction, DRAG_DISTANCE);
-  const depth = Math.max(Math.abs(camSpacePos.copy(casePos).applyMatrix4(camera.matrixWorldInverse).z), 0.001);
+  const depth = Math.max(
+    Math.abs(camSpacePos.copy(casePos).applyMatrix4(camera.matrixWorldInverse).z),
+    0.001,
+  );
   const viewW = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * depth * camera.aspect;
   return ((slot.width / Math.max(viewport.width, 1)) * viewW) / CARD_WIDTH;
 }
 
-function getPointerWorld(pointerNdc: THREE.Vector2, camera: THREE.PerspectiveCamera, target = dragPos) {
+function getPointerWorld(
+  pointerNdc: THREE.Vector2,
+  camera: THREE.PerspectiveCamera,
+  target = dragPos,
+) {
   scratchRay.setFromCamera(pointerNdc, camera);
-  return target.copy(scratchRay.ray.origin).addScaledVector(scratchRay.ray.direction, DRAG_DISTANCE);
+  return target
+    .copy(scratchRay.ray.origin)
+    .addScaledVector(scratchRay.ray.direction, DRAG_DISTANCE);
 }
 
 function getDragScale(camera: THREE.PerspectiveCamera, frameScale: number, strength: number) {
-  const viewW = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * DRAG_DISTANCE * camera.aspect;
+  const viewW =
+    2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * DRAG_DISTANCE * camera.aspect;
   const maxScale = (viewW * 0.46) / CARD_WIDTH;
   const minScale = Math.max(frameScale * 1.06, maxScale * 0.72);
   return THREE.MathUtils.lerp(minScale, Math.max(minScale, maxScale), strength);
 }
 
-function projectBounds(camera: THREE.PerspectiveCamera, group: THREE.Group, rect: WorksLocalRect): WorksOrbitCardScreenBounds {
+function projectBounds(
+  camera: THREE.PerspectiveCamera,
+  group: THREE.Group,
+  rect: WorksLocalRect,
+): WorksOrbitCardScreenBounds {
   const project = (x: number, y: number) => {
     projCorner.set(x, y, 0.03).applyMatrix4(group.matrixWorld).project(camera);
     return { x: projCorner.x, y: projCorner.y };
@@ -453,7 +499,13 @@ function projectBounds(camera: THREE.PerspectiveCamera, group: THREE.Group, rect
   const right = Math.max(c0.x, c1.x, c2.x, c3.x);
   const bottom = Math.min(c0.y, c1.y, c2.y, c3.y);
   const top = Math.max(c0.y, c1.y, c2.y, c3.y);
-  return { corners: [c0, c1, c2, c3], halfHeight: (top - bottom) / 2, halfWidth: (right - left) / 2, x: (left + right) / 2, y: (top + bottom) / 2 };
+  return {
+    corners: [c0, c1, c2, c3],
+    halfHeight: (top - bottom) / 2,
+    halfWidth: (right - left) / 2,
+    x: (left + right) / 2,
+    y: (top + bottom) / 2,
+  };
 }
 
 function buildScreenHit(
@@ -480,7 +532,9 @@ function buildScreenHit(
 
 function containsPoint(bounds: WorksOrbitCardScreenBounds, p: THREE.Vector2) {
   if (!bounds.corners) {
-    return Math.abs(p.x - bounds.x) <= bounds.halfWidth && Math.abs(p.y - bounds.y) <= bounds.halfHeight;
+    return (
+      Math.abs(p.x - bounds.x) <= bounds.halfWidth && Math.abs(p.y - bounds.y) <= bounds.halfHeight
+    );
   }
   let pos = false;
   let neg = false;
@@ -503,7 +557,10 @@ function constrainOrbitToViewport(
   viewport: { width: number; height: number },
 ) {
   screenPos.copy(position).project(camera);
-  const depth = Math.max(Math.abs(camSpacePos.copy(position).applyMatrix4(camera.matrixWorldInverse).z), 0.001);
+  const depth = Math.max(
+    Math.abs(camSpacePos.copy(position).applyMatrix4(camera.matrixWorldInverse).z),
+    0.001,
+  );
   const viewH = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * depth;
   const viewW = viewH * camera.aspect;
   const cos = Math.abs(Math.cos(rotZ));
@@ -513,7 +570,8 @@ function constrainOrbitToViewport(
   const sideInset = (ORBIT_SAFE_AREA.side * 2) / Math.max(viewport.width, 1);
   const topInset = (ORBIT_SAFE_AREA.top * 2) / Math.max(viewport.height, 1);
   const bottomInset = (ORBIT_SAFE_AREA.bottom * 2) / Math.max(viewport.height, 1);
-  const clampCenter = (v: number, min: number, max: number) => (min > max ? (min + max) * 0.5 : clamp(v, min, max));
+  const clampCenter = (v: number, min: number, max: number) =>
+    min > max ? (min + max) * 0.5 : clamp(v, min, max);
   const nx = clampCenter(screenPos.x, -1 + sideInset + halfW, 1 - sideInset - halfW);
   const ny = clampCenter(screenPos.y, -1 + bottomInset + halfH, 1 - topInset - halfH);
   if (nx === screenPos.x && ny === screenPos.y) return;
@@ -530,7 +588,14 @@ function getWorkAvatar(url: string, onLoad?: () => void) {
   const attach = (el: HTMLImageElement) => {
     if (!onLoad) return;
     el.addEventListener("load", onLoad, { once: true });
-    el.addEventListener("error", () => { workAvatarFailures.add(url); onLoad(); }, { once: true });
+    el.addEventListener(
+      "error",
+      () => {
+        workAvatarFailures.add(url);
+        onLoad();
+      },
+      { once: true },
+    );
   };
   if (!img) {
     img = new Image();
@@ -545,7 +610,14 @@ function getWorkAvatar(url: string, onLoad?: () => void) {
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+function roundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
   const nr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + nr, y);
@@ -560,20 +632,44 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.closePath();
 }
 
-function drawTextLine(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number) {
+function drawTextLine(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+) {
   let out = text;
   while (ctx.measureText(out).width > maxW && out.length > 4) out = `${out.slice(0, -2)}…`;
   ctx.fillText(out, x, y);
 }
 
-function drawCardTexture(canvas: HTMLCanvasElement, work: WorkProjectData, index: number, theme: ThemeMode, onAvatarLoad?: () => void) {
+function drawCardTexture(
+  canvas: HTMLCanvasElement,
+  work: WorkProjectData,
+  index: number,
+  theme: ThemeMode,
+  onAvatarLoad?: () => void,
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const isDay = theme === "day";
   ctx.clearRect(0, 0, TEXTURE_WIDTH, TEXTURE_HEIGHT);
   const palette = isDay
-    ? { badgeFill: "rgba(255,255,255,0.3)", badgeStroke: "rgba(17,24,39,0.12)", fg: "rgba(17,24,39,0.92)", muted: "rgba(17,24,39,0.72)", shadow: "rgba(255,255,255,0.28)" }
-    : { badgeFill: "rgba(0,0,0,0.1)", badgeStroke: "rgba(255,255,255,0.12)", fg: "rgba(248,250,255,0.96)", muted: "rgba(255,255,255,0.92)", shadow: "rgba(0,0,0,0.4)" };
+    ? {
+        badgeFill: "rgba(255,255,255,0.3)",
+        badgeStroke: "rgba(17,24,39,0.12)",
+        fg: "rgba(17,24,39,0.92)",
+        muted: "rgba(17,24,39,0.72)",
+        shadow: "rgba(255,255,255,0.28)",
+      }
+    : {
+        badgeFill: "rgba(0,0,0,0.1)",
+        badgeStroke: "rgba(255,255,255,0.12)",
+        fg: "rgba(248,250,255,0.96)",
+        muted: "rgba(255,255,255,0.92)",
+        shadow: "rgba(0,0,0,0.4)",
+      };
   const p = createWorksCardPresentation(work, index);
 
   ctx.save();
@@ -628,13 +724,26 @@ function drawCardTexture(canvas: HTMLCanvasElement, work: WorkProjectData, index
   let cur = "";
   for (const ch of Array.from(p.description)) {
     const next = cur + ch;
-    if (ctx.measureText(next).width <= 456 || !cur) { cur = next; continue; }
+    if (ctx.measureText(next).width <= 456 || !cur) {
+      cur = next;
+      continue;
+    }
     lines.push(cur);
     cur = ch;
     if (lines.length >= 2) break;
   }
   if (lines.length < 2 && cur) lines.push(cur);
-  lines.slice(0, 2).forEach((line, i) => drawTextLine(ctx, `${line}${i === 1 && lines.length >= 2 ? "…" : ""}`, 184, 188 + i * 28, 456));
+  lines
+    .slice(0, 2)
+    .forEach((line, i) =>
+      drawTextLine(
+        ctx,
+        `${line}${i === 1 && lines.length >= 2 ? "…" : ""}`,
+        184,
+        188 + i * 28,
+        456,
+      ),
+    );
 
   ctx.font = '500 25px "Avenir Next", "Segoe UI", sans-serif';
   ctx.fillText(p.actionLabels.website, 64, 344);
@@ -699,14 +808,21 @@ function createBackdropTexture(width: number, height: number) {
   return tex;
 }
 
-export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; works: WorkProjectData[] }): WorksOrbitCards {
+export function createWorksOrbitCards({
+  theme,
+  works,
+}: {
+  theme: ThemeMode;
+  works: WorkProjectData[];
+}): WorksOrbitCards {
   const group = new THREE.Group();
   group.name = "works-orbit-cards";
   group.visible = false;
 
   let backdropTexture = createBackdropTexture(1, 1);
   const cardGeometry = new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
-  const makeHitGeo = (r: WorksLocalRect) => new THREE.PlaneGeometry(r.right - r.left, r.top - r.bottom);
+  const makeHitGeo = (r: WorksLocalRect) =>
+    new THREE.PlaneGeometry(r.right - r.left, r.top - r.bottom);
   const actionHitGeometries = {
     live: makeHitGeo(WORKS_ACTION_LOCAL_RECTS.live),
     github: makeHitGeo(WORKS_ACTION_LOCAL_RECTS.github),
@@ -734,8 +850,15 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
     texture.minFilter = THREE.LinearFilter;
 
     const cardMaterial = new THREE.MeshBasicMaterial({
-      alphaTest: 0.02, color: 0xffffff, depthTest: true, depthWrite: false,
-      map: texture, opacity: 1, side: THREE.DoubleSide, toneMapped: false, transparent: true,
+      alphaTest: 0.02,
+      color: 0xffffff,
+      depthTest: true,
+      depthWrite: false,
+      map: texture,
+      opacity: 1,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      transparent: true,
     });
     const cardMesh = new THREE.Mesh(cardGeometry, cardMaterial);
     cardMesh.name = `work-card-content-${work.slug}`;
@@ -752,15 +875,27 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
 
     const liveHit: WorksOrbitCardHit = { action: "live", slug: work.slug, url: work.liveUrl };
     const githubHit: WorksOrbitCardHit = { action: "github", slug: work.slug, url: work.githubUrl };
-    const makeHitMesh = (geo: THREE.PlaneGeometry, rect: WorksLocalRect, hit: WorksOrbitCardHit) => {
+    const makeHitMesh = (
+      geo: THREE.PlaneGeometry,
+      rect: WorksLocalRect,
+      hit: WorksOrbitCardHit,
+    ) => {
       const m = new THREE.Mesh(geo, hitMaterial);
       m.userData = hit;
       m.renderOrder = 120;
       m.position.set((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, 0.03);
       return m;
     };
-    const liveHitMesh = makeHitMesh(actionHitGeometries.live, WORKS_ACTION_LOCAL_RECTS.live, liveHit);
-    const githubHitMesh = makeHitMesh(actionHitGeometries.github, WORKS_ACTION_LOCAL_RECTS.github, githubHit);
+    const liveHitMesh = makeHitMesh(
+      actionHitGeometries.live,
+      WORKS_ACTION_LOCAL_RECTS.live,
+      liveHit,
+    );
+    const githubHitMesh = makeHitMesh(
+      actionHitGeometries.github,
+      WORKS_ACTION_LOCAL_RECTS.github,
+      githubHit,
+    );
     hitMeshes.push(liveHitMesh, githubHitMesh);
 
     const cardGroup = new THREE.Group();
@@ -769,9 +904,24 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
     group.add(cardGroup);
 
     return {
-      cardMaterial, cardMesh, glassMaterial, glassMesh, group: cardGroup, texture, work, index,
-      liveHit, githubHit, hoverScale: 1, hoverTilt: new THREE.Vector2(),
-      dispose() { disposed = true; texture.dispose(); cardMaterial.dispose(); glassMaterial.dispose(); },
+      cardMaterial,
+      cardMesh,
+      glassMaterial,
+      glassMesh,
+      group: cardGroup,
+      texture,
+      work,
+      index,
+      liveHit,
+      githubHit,
+      hoverScale: 1,
+      hoverTilt: new THREE.Vector2(),
+      dispose() {
+        disposed = true;
+        texture.dispose();
+        cardMaterial.dispose();
+        glassMaterial.dispose();
+      },
       redrawTexture(nextTheme: ThemeMode) {
         if (disposed) return;
         cardTheme = nextTheme;
@@ -800,7 +950,8 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
   let caseH = -1;
 
   function resolveCaseSlots(viewport: { width: number; height: number }) {
-    if (viewport.width === caseW && viewport.height === caseH && caseSlots.length === cards.length) return caseSlots;
+    if (viewport.width === caseW && viewport.height === caseH && caseSlots.length === cards.length)
+      return caseSlots;
     const layout = resolveWorksCaseGridLayout(cards.length, viewport);
     caseSlots = cards.map((_, i) => {
       const slot = getCaseSlotFromLayout(i, layout);
@@ -821,8 +972,12 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
   }
 
   function pickFallback(raycaster: THREE.Raycaster): WorksOrbitCardHit | null {
-    const hit = raycaster.intersectObjects(hitMeshes, false)[0]?.object.userData as Partial<WorksOrbitCardHit> | undefined;
-    return hit?.slug && hit.action && hit.url ? { action: hit.action, slug: hit.slug, url: hit.url } : null;
+    const hit = raycaster.intersectObjects(hitMeshes, false)[0]?.object.userData as
+      | Partial<WorksOrbitCardHit>
+      | undefined;
+    return hit?.slug && hit.action && hit.url
+      ? { action: hit.action, slug: hit.slug, url: hit.url }
+      : null;
   }
 
   return {
@@ -856,15 +1011,22 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         for (const card of cards) card.glassMaterial.uniforms.uBackdrop.value = backdropTexture;
         prev.dispose();
       }
-      for (const card of cards) (card.glassMaterial.uniforms.uResolution.value as THREE.Vector2).set(w, h);
+      for (const card of cards)
+        (card.glassMaterial.uniforms.uResolution.value as THREE.Vector2).set(w, h);
       renderer.copyFramebufferToTexture(backdropTexture);
     },
-    clearInteraction() { interaction = null; },
-    drag(pointerNdc) { interaction?.pointerNdc.copy(pointerNdc); },
+    clearInteraction() {
+      interaction = null;
+    },
+    drag(pointerNdc) {
+      interaction?.pointerNdc.copy(pointerNdc);
+    },
     getActionScreenBounds: (hit) => screenHits.get(hit.slug)?.actions[hit.action] ?? null,
     getScreenBounds(slug) {
       const b = screenHits.get(slug);
-      return b ? { corners: b.corners, halfHeight: b.halfHeight, halfWidth: b.halfWidth, x: b.x, y: b.y } : null;
+      return b
+        ? { corners: b.corners, halfHeight: b.halfHeight, halfWidth: b.halfWidth, x: b.x, y: b.y }
+        : null;
     },
     dispose() {
       for (const card of cards) card.dispose();
@@ -905,7 +1067,8 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         (card.group.position.z - lastCenter.z) / lastRadii.radiusZ,
         (card.group.position.x - lastCenter.x) / lastRadii.radiusX,
       );
-      const baseAngle = (card.index / Math.max(cards.length, 1)) * TAU - Math.PI * 0.12 + elapsed * ORBIT_SPEED;
+      const baseAngle =
+        (card.index / Math.max(cards.length, 1)) * TAU - Math.PI * 0.12 + elapsed * ORBIT_SPEED;
       phaseOffsets.set(card.work.slug, angle - baseAngle);
       returnStates.set(card.work.slug, {
         startedAt: elapsed,
@@ -914,14 +1077,26 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
       });
       return { action: "resume" };
     },
-    setHovered(hit) { hoveredSlug = interactionEnabled ? (hit?.slug ?? null) : null; },
+    setHovered(hit) {
+      hoveredSlug = interactionEnabled ? (hit?.slug ?? null) : null;
+    },
     setTheme(nextTheme) {
       for (const card of cards) {
         card.redrawTexture(nextTheme);
         applyGlassMaterialTheme(card.glassMaterial, nextTheme);
       }
     },
-    update({ camera, center, delta, elapsed, layout, pointerNdc, reducedMotion, viewport, visible }) {
+    update({
+      camera,
+      center,
+      delta,
+      elapsed,
+      layout,
+      pointerNdc,
+      reducedMotion,
+      viewport,
+      visible,
+    }) {
       const nextTarget = layout === "case" ? 1 : 0;
       if (nextTarget !== layoutTarget) {
         layoutTransitionStart = layoutProgress;
@@ -937,7 +1112,10 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         layoutTransitionElapsed += Math.max(delta, 0);
         const dist = Math.max(Math.abs(layoutTarget - layoutTransitionStart), 0.001);
         const t = clamp(layoutTransitionElapsed / (LAYOUT_DURATION * dist), 0, 1);
-        layoutProgress = t >= 1 ? layoutTarget : THREE.MathUtils.lerp(layoutTransitionStart, layoutTarget, easeLayout(t));
+        layoutProgress =
+          t >= 1
+            ? layoutTarget
+            : THREE.MathUtils.lerp(layoutTransitionStart, layoutTarget, easeLayout(t));
       }
 
       const targetAlpha = visible ? 1 : 0;
@@ -964,7 +1142,10 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         screenHits.clear();
       }
       if (!group.visible) {
-        for (const card of cards) { card.hoverScale = 1; card.hoverTilt.set(0, 0); }
+        for (const card of cards) {
+          card.hoverScale = 1;
+          card.hoverTilt.set(0, 0);
+        }
         return;
       }
 
@@ -987,23 +1168,42 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
       for (let index = 0; index < cards.length; index++) {
         const card = cards[index]!;
         const frame = createWorksOrbitCardFrame({
-          center, count: cards.length, elapsed, index,
+          center,
+          count: cards.length,
+          elapsed,
+          index,
           phaseOffset: phaseOffsets.get(card.work.slug) ?? 0,
-          radiusX: radii.radiusX, radiusY: radii.radiusY, radiusZ: radii.radiusZ, reducedMotion,
+          radiusX: radii.radiusX,
+          radiusY: radii.radiusY,
+          radiusZ: radii.radiusZ,
+          reducedMotion,
         });
         const hovered = hoveredSlug === card.work.slug;
         const activeDrag = interaction?.slug === card.work.slug ? interaction : null;
         const hoverTarget = hovered || activeDrag ? 1 : 0;
         const curHover = card.glassMaterial.uniforms.uHover.value as number;
-        card.glassMaterial.uniforms.uHover.value = reducedMotion ? hoverTarget : THREE.MathUtils.lerp(curHover, hoverTarget, lerpAlpha(delta, 10));
-        (card.glassMaterial.uniforms.uPointer.value as THREE.Vector2).set(reducedMotion ? 0.5 : px, reducedMotion ? 0.5 : py);
+        card.glassMaterial.uniforms.uHover.value = reducedMotion
+          ? hoverTarget
+          : THREE.MathUtils.lerp(curHover, hoverTarget, lerpAlpha(delta, 10));
+        (card.glassMaterial.uniforms.uPointer.value as THREE.Vector2).set(
+          reducedMotion ? 0.5 : px,
+          reducedMotion ? 0.5 : py,
+        );
 
         const prevHit = prevScreenHits.get(card.work.slug);
-        const tiltActive = hovered && !activeDrag && Boolean(pointerNdc) && Boolean(prevHit) && !reducedMotion;
-        const tiltX = tiltActive ? clamp((pointerNdc!.y - prevHit!.y) / prevHit!.halfHeight, -1, 1) * HOVER_MAX_TILT : 0;
-        const tiltY = tiltActive ? clamp((pointerNdc!.x - prevHit!.x) / prevHit!.halfWidth, -1, 1) * HOVER_MAX_TILT : 0;
+        const tiltActive =
+          hovered && !activeDrag && Boolean(pointerNdc) && Boolean(prevHit) && !reducedMotion;
+        const tiltX = tiltActive
+          ? clamp((pointerNdc!.y - prevHit!.y) / prevHit!.halfHeight, -1, 1) * HOVER_MAX_TILT
+          : 0;
+        const tiltY = tiltActive
+          ? clamp((pointerNdc!.x - prevHit!.x) / prevHit!.halfWidth, -1, 1) * HOVER_MAX_TILT
+          : 0;
         const tiltLerp = reducedMotion ? 1 : lerpAlpha(delta, 10);
-        card.hoverTilt.set(THREE.MathUtils.lerp(card.hoverTilt.x, tiltX, tiltLerp), THREE.MathUtils.lerp(card.hoverTilt.y, tiltY, tiltLerp));
+        card.hoverTilt.set(
+          THREE.MathUtils.lerp(card.hoverTilt.x, tiltX, tiltLerp),
+          THREE.MathUtils.lerp(card.hoverTilt.y, tiltY, tiltLerp),
+        );
 
         if (activeDrag) {
           const pWorld = getPointerWorld(activeDrag.pointerNdc, camera, dragPos);
@@ -1015,18 +1215,30 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
             activeDrag.grabOffset = dragCenterPos.clone().sub(dragTargetPos);
           }
           dragTargetPos.copy(pWorld).add(activeDrag.grabOffset);
-          const targetScale = getDragScale(camera, frame.scale, getWorksCenterMagnetStrength(activeDrag.pointerNdc, reducedMotion));
+          const targetScale = getDragScale(
+            camera,
+            frame.scale,
+            getWorksCenterMagnetStrength(activeDrag.pointerNdc, reducedMotion),
+          );
           activeDrag.pickupElapsed += delta;
           const pProg = clamp(activeDrag.pickupElapsed / (reducedMotion ? 0.12 : 0.32), 0, 1);
           const pEase = easePickup(pProg);
           dragTargetQuat.copy(camera.quaternion);
           if (pProg < 1) {
             card.group.position.lerpVectors(activeDrag.startPosition, dragTargetPos, pEase);
-            card.group.scale.setScalar(THREE.MathUtils.lerp(activeDrag.startScale, targetScale, pEase));
-            card.group.quaternion.slerpQuaternions(activeDrag.startQuaternion, dragTargetQuat, pEase);
+            card.group.scale.setScalar(
+              THREE.MathUtils.lerp(activeDrag.startScale, targetScale, pEase),
+            );
+            card.group.quaternion.slerpQuaternions(
+              activeDrag.startQuaternion,
+              dragTargetQuat,
+              pEase,
+            );
           } else {
             card.group.position.lerp(dragTargetPos, lerpAlpha(delta, 18));
-            card.group.scale.setScalar(THREE.MathUtils.lerp(card.group.scale.x, targetScale, lerpAlpha(delta, 11)));
+            card.group.scale.setScalar(
+              THREE.MathUtils.lerp(card.group.scale.x, targetScale, lerpAlpha(delta, 11)),
+            );
             card.group.quaternion.slerp(dragTargetQuat, lerpAlpha(delta, 12));
           }
           const order = Math.round(THREE.MathUtils.lerp(activeDrag.startRenderOrder, 1000, pEase));
@@ -1034,7 +1246,11 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
           card.cardMesh.renderOrder = order;
           card.glassMesh.renderOrder = order - 1;
           card.cardMaterial.color.set("#ffffff");
-          if (interactionEnabled) screenHits.set(card.work.slug, buildScreenHit(camera, card.group, activeDrag.hit, card.githubHit, 1));
+          if (interactionEnabled)
+            screenHits.set(
+              card.work.slug,
+              buildScreenHit(camera, card.group, activeDrag.hit, card.githubHit, 1),
+            );
           continue;
         }
 
@@ -1045,8 +1261,11 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         card.group.rotateZ(rotZ);
 
         const viewScale = 0.965 + viewAlpha * 0.035;
-        const hoverScaleTarget = hovered && !reducedMotion ? THREE.MathUtils.lerp(1.08, 1.025, layoutProgress) : 1;
-        card.hoverScale = reducedMotion ? 1 : THREE.MathUtils.lerp(card.hoverScale, hoverScaleTarget, lerpAlpha(delta, 8));
+        const hoverScaleTarget =
+          hovered && !reducedMotion ? THREE.MathUtils.lerp(1.08, 1.025, layoutProgress) : 1;
+        card.hoverScale = reducedMotion
+          ? 1
+          : THREE.MathUtils.lerp(card.hoverScale, hoverScaleTarget, lerpAlpha(delta, 8));
 
         let orbitScale = frame.scale * card.hoverScale * viewScale;
         if (needsOrbit) {
@@ -1055,15 +1274,25 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         }
         let caseScale = orbitScale;
         if (needsCase) {
-          caseScale = setCasePositionAndScale(camera, activeCaseSlots![index]!, viewport) * card.hoverScale * viewScale;
+          caseScale =
+            setCasePositionAndScale(camera, activeCaseSlots![index]!, viewport) *
+            card.hoverScale *
+            viewScale;
         }
 
         if (layoutProgress === 0) resolvedPos.copy(orbitPos);
         else if (layoutProgress === 1) resolvedPos.copy(casePos);
         else resolvedPos.lerpVectors(orbitPos, casePos, layoutProgress);
 
-        const resolvedScale = layoutProgress === 0 ? orbitScale : layoutProgress === 1 ? caseScale : THREE.MathUtils.lerp(orbitScale, caseScale, layoutProgress);
-        const cardOrder = Math.round(THREE.MathUtils.lerp(Math.round(90 + frame.frontness * 50), 100 + index, layoutProgress));
+        const resolvedScale =
+          layoutProgress === 0
+            ? orbitScale
+            : layoutProgress === 1
+              ? caseScale
+              : THREE.MathUtils.lerp(orbitScale, caseScale, layoutProgress);
+        const cardOrder = Math.round(
+          THREE.MathUtils.lerp(Math.round(90 + frame.frontness * 50), 100 + index, layoutProgress),
+        );
         let finalOrder = cardOrder;
 
         const ret = returnStates.get(card.work.slug);
@@ -1084,7 +1313,16 @@ export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; work
         card.glassMesh.renderOrder = finalOrder - 1;
         card.cardMaterial.color.set("#ffffff");
         if (interactionEnabled) {
-          screenHits.set(card.work.slug, buildScreenHit(camera, card.group, card.liveHit, card.githubHit, THREE.MathUtils.lerp(frame.frontness, 1, layoutProgress)));
+          screenHits.set(
+            card.work.slug,
+            buildScreenHit(
+              camera,
+              card.group,
+              card.liveHit,
+              card.githubHit,
+              THREE.MathUtils.lerp(frame.frontness, 1, layoutProgress),
+            ),
+          );
         }
       }
     },

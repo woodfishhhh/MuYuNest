@@ -83,7 +83,11 @@ export function buildDocsNavigation(posts: PostSummary[]): DocsTopic[] {
   for (const topic of topics) {
     const loose = looseByTopic.get(topic.id);
     if (loose?.length) {
-      loose.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.canonicalSlug.localeCompare(b.canonicalSlug));
+      loose.sort(
+        (a, b) =>
+          b.publishedAt.localeCompare(a.publishedAt) ||
+          a.canonicalSlug.localeCompare(b.canonicalSlug),
+      );
       topic.groups.push({ id: `${topic.id}-notes`, title: "专题与笔记", posts: loose });
     }
     topic.count = topic.groups.reduce((sum, group) => sum + group.posts.length, 0);

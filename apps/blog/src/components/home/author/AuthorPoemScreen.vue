@@ -18,7 +18,12 @@ const props = defineProps<{ poem: AuthorProfileData["poem"] }>();
         </header>
 
         <div class="author-poem__body">
-          <p v-for="line in props.poem.lines" :key="line" class="author-poem__line" data-author-reveal>
+          <p
+            v-for="line in props.poem.lines"
+            :key="line"
+            class="author-poem__line"
+            data-author-reveal
+          >
             {{ line }}
           </p>
         </div>
@@ -28,10 +33,32 @@ const props = defineProps<{ poem: AuthorProfileData["poem"] }>();
 </template>
 
 <style scoped>
-.author-screen__panel--poem { position: relative; justify-content: flex-end; gap: 0; overflow: hidden; }
-.author-poem__bg-glow { position: absolute; border-radius: 50%; filter: blur(72px); pointer-events: none; }
-.author-poem__bg-glow--warm { top: -8%; right: -6%; width: 52%; height: 42%; background: radial-gradient(circle, rgba(255, 220, 90, 0.14), transparent 70%); }
-.author-poem__bg-glow--cool { bottom: 18%; left: -4%; width: 44%; height: 40%; background: radial-gradient(circle, rgba(135, 183, 255, 0.18), transparent 70%); }
+.author-screen__panel--poem {
+  position: relative;
+  justify-content: flex-end;
+  gap: 0;
+  overflow: hidden;
+}
+.author-poem__bg-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  pointer-events: none;
+}
+.author-poem__bg-glow--warm {
+  top: -8%;
+  right: -6%;
+  width: 52%;
+  height: 42%;
+  background: radial-gradient(circle, rgba(255, 220, 90, 0.14), transparent 70%);
+}
+.author-poem__bg-glow--cool {
+  bottom: 18%;
+  left: -4%;
+  width: 44%;
+  height: 40%;
+  background: radial-gradient(circle, rgba(135, 183, 255, 0.18), transparent 70%);
+}
 
 .author-poem__watermark {
   position: absolute;
@@ -86,18 +113,42 @@ const props = defineProps<{ poem: AuthorProfileData["poem"] }>();
   border-top: 1px solid var(--border-subtle);
 }
 
-.author-poem__line { margin: 0; font-size: clamp(1.18rem, 1.6vw, 1.52rem); line-height: 1.85; color: var(--stage-hint-strong); text-align: right; }
-:root[data-theme="day"] .author-poem__watermark { color: rgba(23, 25, 31, 0.04); }
+.author-poem__line {
+  margin: 0;
+  font-size: clamp(1.18rem, 1.6vw, 1.52rem);
+  line-height: 1.85;
+  color: var(--stage-hint-strong);
+  text-align: right;
+}
+:root[data-theme="day"] .author-poem__watermark {
+  color: rgba(23, 25, 31, 0.04);
+}
 
 @media (max-width: 767px) {
-  .author-poem__watermark { font-size: 10rem; right: -0.1em; top: 0.2em; }
-  .author-poem__title { font-size: 3.4rem; }
-  .author-poem__header { padding-bottom: 1.4rem; }
-  .author-poem__body { gap: 1.1rem; max-width: 100%; }
-  .author-poem__line { font-size: 1.1rem; text-align: left; }
+  .author-poem__watermark {
+    font-size: 10rem;
+    right: -0.1em;
+    top: 0.2em;
+  }
+  .author-poem__title {
+    font-size: 3.4rem;
+  }
+  .author-poem__header {
+    padding-bottom: 1.4rem;
+  }
+  .author-poem__body {
+    gap: 1.1rem;
+    max-width: 100%;
+  }
+  .author-poem__line {
+    font-size: 1.1rem;
+    text-align: left;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .author-poem__bg-glow { display: none; }
+  .author-poem__bg-glow {
+    display: none;
+  }
 }
 </style>

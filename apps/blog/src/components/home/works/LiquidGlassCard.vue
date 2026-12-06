@@ -28,7 +28,10 @@ function syncVisibilityListener() {
   const shouldListen = mountedCardCount > 0 || pendingClearRender;
   if (shouldListen === visibilityListening) return;
   visibilityListening = shouldListen;
-  document[shouldListen ? "addEventListener" : "removeEventListener"]("visibilitychange", syncLensTicker);
+  document[shouldListen ? "addEventListener" : "removeEventListener"](
+    "visibilitychange",
+    syncLensTicker,
+  );
 }
 
 function renderLensFrame() {
@@ -135,10 +138,17 @@ async function waitForSnapshotTarget(selector: string) {
 async function initializeWebGL() {
   const bounds = root.value?.getBoundingClientRect();
   if (
-    unmounted || initializationPending || webglInitialized || webglReady.value ||
-    !props.webglEnabled || !bounds || bounds.width <= 0 || bounds.height <= 0 ||
+    unmounted ||
+    initializationPending ||
+    webglInitialized ||
+    webglReady.value ||
+    !props.webglEnabled ||
+    !bounds ||
+    bounds.width <= 0 ||
+    bounds.height <= 0 ||
     typeof WebGLRenderingContext === "undefined"
-  ) return;
+  )
+    return;
 
   initializationPending = true;
   try {
@@ -161,7 +171,11 @@ async function initializeWebGL() {
       reveal: "none",
       tilt: p.tilt,
       magnify: p.magnify,
-      on: { init: () => { webglReady.value = true; } },
+      on: {
+        init: () => {
+          webglReady.value = true;
+        },
+      },
     });
     webglInitialized = true;
 
@@ -224,7 +238,12 @@ onUnmounted(() => {
     :data-liquid-gl-state="props.webglEnabled && webglReady ? 'ready' : 'fallback'"
     :style="rootStyle"
   >
-    <div :id="targetId" aria-hidden="true" class="webgl-liquid-glass__lens" data-liquid-gl-target></div>
+    <div
+      :id="targetId"
+      aria-hidden="true"
+      class="webgl-liquid-glass__lens"
+      data-liquid-gl-target
+    ></div>
     <div class="webgl-liquid-glass__content" data-liquid-ignore>
       <slot />
     </div>
@@ -244,7 +263,9 @@ onUnmounted(() => {
   border: 1px solid var(--glass-border);
   border-radius: var(--glass-radius);
   background: var(--glass-tint);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--glass-shadow);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    var(--glass-shadow);
   backdrop-filter: blur(8px) saturate(140%);
   -webkit-backdrop-filter: blur(8px) saturate(140%);
 }
@@ -276,13 +297,38 @@ onUnmounted(() => {
   --glass-tint: rgba(255, 255, 255, 0.18);
 }
 
-.webgl-liquid-glass__lens { position: absolute; z-index: 2; inset: 0; border-radius: inherit; pointer-events: none; }
-.webgl-liquid-glass__content { position: relative; z-index: 3; min-height: inherit; box-sizing: border-box; padding: var(--glass-padding); }
+.webgl-liquid-glass__lens {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.webgl-liquid-glass__content {
+  position: relative;
+  z-index: 3;
+  min-height: inherit;
+  box-sizing: border-box;
+  padding: var(--glass-padding);
+}
 
-.webgl-liquid-glass--action { display: inline-flex; min-height: 0; flex: 0 0 auto; vertical-align: middle; }
-.webgl-liquid-glass--action .webgl-liquid-glass__content { display: flex; min-height: 0; width: 100%; align-items: stretch; }
+.webgl-liquid-glass--action {
+  display: inline-flex;
+  min-height: 0;
+  flex: 0 0 auto;
+  vertical-align: middle;
+}
+.webgl-liquid-glass--action .webgl-liquid-glass__content {
+  display: flex;
+  min-height: 0;
+  width: 100%;
+  align-items: stretch;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .webgl-liquid-glass, .webgl-liquid-glass__lens { transition: none !important; }
+  .webgl-liquid-glass,
+  .webgl-liquid-glass__lens {
+    transition: none !important;
+  }
 }
 </style>

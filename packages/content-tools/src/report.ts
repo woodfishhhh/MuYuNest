@@ -2,7 +2,13 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 export type UrlClass = "local-path" | "legacy-woodfish" | "muyu" | "external";
-export interface UrlFinding { file: string; line: number; url: string; kind: UrlClass; host: string | null; }
+export interface UrlFinding {
+  file: string;
+  line: number;
+  url: string;
+  kind: UrlClass;
+  host: string | null;
+}
 
 const LEGACY_HOSTS = new Set(["woodfishhhh.xyz", "www.woodfishhhh.xyz"]);
 
@@ -61,15 +67,26 @@ export function summarizeFindings(findings: UrlFinding[]) {
 export function toMarkdownReport(findings: UrlFinding[]) {
   const s = summarizeFindings(findings);
   return [
-    "# Image URL Report", "",
-    `- Total: ${s.total}`, `- Local path: ${s.localPath}`, `- Legacy woodfishhhh: ${s.legacyWoodfish}`,
-    `- Muyu img.woodfish.site: ${s.muyu}`, `- External hosts: ${s.external}`, "",
-    "| kind | host | file | line | url |", "| --- | --- | --- | ---: | --- |",
+    "# Image URL Report",
+    "",
+    `- Total: ${s.total}`,
+    `- Local path: ${s.localPath}`,
+    `- Legacy woodfishhhh: ${s.legacyWoodfish}`,
+    `- Muyu img.woodfish.site: ${s.muyu}`,
+    `- External hosts: ${s.external}`,
+    "",
+    "| kind | host | file | line | url |",
+    "| --- | --- | --- | ---: | --- |",
     ...findings.map((i) => `| ${i.kind} | ${i.host || "-"} | ${i.file} | ${i.line} | ${i.url} |`),
   ].join("\n");
 }
 
 export function toCsvReport(findings: UrlFinding[]) {
   const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return ["kind,host,file,line,url", ...findings.map((i) => [i.kind, i.host || "", i.file, String(i.line), i.url].map(esc).join(","))].join("\n");
+  return [
+    "kind,host,file,line,url",
+    ...findings.map((i) =>
+      [i.kind, i.host || "", i.file, String(i.line), i.url].map(esc).join(","),
+    ),
+  ].join("\n");
 }

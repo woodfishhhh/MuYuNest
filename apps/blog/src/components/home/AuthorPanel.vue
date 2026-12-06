@@ -10,7 +10,9 @@ import { useAuthorSlider } from "@/composables/useAuthorSlider";
 import type { AuthorProfileData } from "@/types/content";
 import { getAuthorRoutePath, isAuthorRoutePath, resolveAuthorPage } from "@/utils/author-route";
 
-const props = withDefaults(defineProps<{ active?: boolean; author: AuthorProfileData }>(), { active: true });
+const props = withDefaults(defineProps<{ active?: boolean; author: AuthorProfileData }>(), {
+  active: true,
+});
 
 const viewportRef = useTemplateRef<HTMLElement>("viewport");
 const trackRef = useTemplateRef<HTMLElement>("track");
@@ -33,8 +35,18 @@ function syncRoute(page: number) {
   if (routePath.value !== nextPath) void router?.replace(nextPath);
 }
 
-watch(authorPage, (page) => { if (activeIndex.value !== page - 1) goToSlide(page - 1); }, { flush: "post" });
-watch(() => activeIndex.value, (index) => syncRoute(index + 1), { flush: "post" });
+watch(
+  authorPage,
+  (page) => {
+    if (activeIndex.value !== page - 1) goToSlide(page - 1);
+  },
+  { flush: "post" },
+);
+watch(
+  () => activeIndex.value,
+  (index) => syncRoute(index + 1),
+  { flush: "post" },
+);
 onMounted(() => syncRoute(authorPage.value));
 
 const screens = [
@@ -51,7 +63,10 @@ const screens = [
       <div ref="track" class="author-stage__content">
         <AuthorHeroScreen :author="props.author" />
         <AuthorAboutScreen :author="props.author" />
-        <AuthorCapsuleScreen :active="props.active && activeIndex === 2" :skills="props.author.skills" />
+        <AuthorCapsuleScreen
+          :active="props.active && activeIndex === 2"
+          :skills="props.author.skills"
+        />
         <AuthorPoemScreen :poem="props.author.poem" />
       </div>
     </div>
@@ -73,10 +88,21 @@ const screens = [
 </template>
 
 <style scoped>
-.author-stage { position: absolute; inset: 0; }
-.author-stage__wrapper, .author-stage__content { height: 100%; }
-.author-stage__wrapper { overflow: hidden; }
-.author-stage__content { background: transparent; will-change: transform; }
+.author-stage {
+  position: absolute;
+  inset: 0;
+}
+.author-stage__wrapper,
+.author-stage__content {
+  height: 100%;
+}
+.author-stage__wrapper {
+  overflow: hidden;
+}
+.author-stage__content {
+  background: transparent;
+  will-change: transform;
+}
 
 .author-stage__dots {
   position: fixed;
@@ -96,7 +122,10 @@ const screens = [
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.2);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
-  transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  transition:
+    transform 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .author-stage__dot.is-active {
@@ -105,7 +134,9 @@ const screens = [
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.36);
 }
 
-:deep(.author-screen) { height: 100dvh; }
+:deep(.author-screen) {
+  height: 100dvh;
+}
 
 :deep(.author-screen__shell) {
   display: flex;
@@ -129,11 +160,21 @@ const screens = [
   box-shadow: var(--author-panel-shadow);
 }
 
-:deep(.author-screen__panel--poster) { overflow: hidden; isolation: isolate; }
-:deep(.author-screen__panel--hero) { padding: 0; justify-content: flex-start; }
-:deep(.author-screen__panel--about) { padding-top: clamp(5.5rem, 11vh, 8rem); }
+:deep(.author-screen__panel--poster) {
+  overflow: hidden;
+  isolation: isolate;
+}
+:deep(.author-screen__panel--hero) {
+  padding: 0;
+  justify-content: flex-start;
+}
+:deep(.author-screen__panel--about) {
+  padding-top: clamp(5.5rem, 11vh, 8rem);
+}
 :deep(.author-screen--fullbleed .author-screen__shell),
-:deep(.author-screen--fullbleed .author-screen__panel) { padding: 0 !important; }
+:deep(.author-screen--fullbleed .author-screen__panel) {
+  padding: 0 !important;
+}
 
 :deep(.author-section-kicker) {
   margin-bottom: 1.4rem;
@@ -149,21 +190,39 @@ const screens = [
 }
 
 @media (max-width: 1023px) {
-  :deep(.author-screen__shell) { padding: 0; background: var(--author-shell-bg-mobile); }
-  :deep(.author-screen__panel) { width: 100%; min-height: 100%; overflow-y: auto; }
+  :deep(.author-screen__shell) {
+    padding: 0;
+    background: var(--author-shell-bg-mobile);
+  }
+  :deep(.author-screen__panel) {
+    width: 100%;
+    min-height: 100%;
+    overflow-y: auto;
+  }
 }
 
 @media (max-width: 767px) {
-  .author-stage__dots { right: 0.9rem; gap: 0.6rem; }
-  :deep(.author-screen__panel) { padding: clamp(1.2rem, 3vh, 2rem) 1.5rem 1.5rem; }
-  :deep(.author-screen__panel--about) { padding-top: clamp(4.5rem, 9vh, 6.5rem); }
+  .author-stage__dots {
+    right: 0.9rem;
+    gap: 0.6rem;
+  }
+  :deep(.author-screen__panel) {
+    padding: clamp(1.2rem, 3vh, 2rem) 1.5rem 1.5rem;
+  }
+  :deep(.author-screen__panel--about) {
+    padding-top: clamp(4.5rem, 9vh, 6.5rem);
+  }
 }
 
 @media (min-width: 1024px) {
-  :deep(.author-screen__panel--poster) { overflow: visible; }
+  :deep(.author-screen__panel--poster) {
+    overflow: visible;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .author-stage__dot { transition: none; }
+  .author-stage__dot {
+    transition: none;
+  }
 }
 </style>

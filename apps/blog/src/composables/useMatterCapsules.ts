@@ -41,7 +41,8 @@ const STEP_MS = 1000 / 60;
 const SNAP_OPEN_DELAY_MS = 90;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const prefersReducedMotion = () =>
-  typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsulesOptions) {
   let engine: Matter.Engine | null = null;
@@ -59,14 +60,33 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
   let collisionHandler: ((e: Matter.IEventCollision<Matter.Engine>) => void) | null = null;
   let draggingBody: Matter.Body | null = null;
   let dropzoneEl: HTMLElement | null = null;
-  let cachedDropzone: { centerX: number; centerY: number; width: number; height: number; left: number; top: number } | null = null;
+  let cachedDropzone: {
+    centerX: number;
+    centerY: number;
+    width: number;
+    height: number;
+    left: number;
+    top: number;
+  } | null = null;
   let snapCandidate: CapsuleBody | null = null;
   let snapPreviewState: SnapPreview | null = null;
   let launchTimer: number | null = null;
 
-  const stopAnimation = () => { if (animationFrameId !== null) { cancelAnimationFrame(animationFrameId); animationFrameId = null; } };
-  const clearLaunchTimer = () => { if (launchTimer !== null) { window.clearTimeout(launchTimer); launchTimer = null; } };
-  const setDropzoneVisible = (visible: boolean) => { dropzoneEl?.classList.toggle("is-dropzone-visible", visible); };
+  const stopAnimation = () => {
+    if (animationFrameId !== null) {
+      cancelAnimationFrame(animationFrameId);
+      animationFrameId = null;
+    }
+  };
+  const clearLaunchTimer = () => {
+    if (launchTimer !== null) {
+      window.clearTimeout(launchTimer);
+      launchTimer = null;
+    }
+  };
+  const setDropzoneVisible = (visible: boolean) => {
+    dropzoneEl?.classList.toggle("is-dropzone-visible", visible);
+  };
 
   function clearSnapState() {
     dropzoneEl?.classList.remove("is-snap-active", "is-snap-locked");
@@ -96,18 +116,35 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
     const dRect = dropzoneEl.getBoundingClientRect();
     const left = dRect.left - cRect.left;
     const top = dRect.top - cRect.top;
-    return { left, top, width: dRect.width, height: dRect.height, centerX: left + dRect.width / 2, centerY: top + dRect.height / 2 };
+    return {
+      left,
+      top,
+      width: dRect.width,
+      height: dRect.height,
+      centerX: left + dRect.width / 2,
+      centerY: top + dRect.height / 2,
+    };
   }
 
   function getSnapPreview(c: CapsuleBody): SnapPreview | null {
     const dz = cachedDropzone ?? measureDropzone();
     if (!dz) return null;
-    const ox = Math.min(c.body.position.x + c.width / 2, dz.left + dz.width) - Math.max(c.body.position.x - c.width / 2, dz.left);
-    const oy = Math.min(c.body.position.y + c.height / 2, dz.top + dz.height) - Math.max(c.body.position.y - c.height / 2, dz.top);
+    const ox =
+      Math.min(c.body.position.x + c.width / 2, dz.left + dz.width) -
+      Math.max(c.body.position.x - c.width / 2, dz.left);
+    const oy =
+      Math.min(c.body.position.y + c.height / 2, dz.top + dz.height) -
+      Math.max(c.body.position.y - c.height / 2, dz.top);
     const shouldSnap = ox > 0 && oy > 0;
     const dist = Math.hypot(c.body.position.x - dz.centerX, c.body.position.y - dz.centerY);
-    const overlapDepth = shouldSnap ? Math.min(ox / Math.min(c.width, dz.width), oy / Math.min(c.height, dz.height)) : 0;
-    const centerFalloff = clamp(1 - dist / Math.max(Math.hypot(c.width, c.height), Math.hypot(dz.width, dz.height)), 0, 1);
+    const overlapDepth = shouldSnap
+      ? Math.min(ox / Math.min(c.width, dz.width), oy / Math.min(c.height, dz.height))
+      : 0;
+    const centerFalloff = clamp(
+      1 - dist / Math.max(Math.hypot(c.width, c.height), Math.hypot(dz.width, dz.height)),
+      0,
+      1,
+    );
     const proximity = shouldSnap ? clamp(Math.max(overlapDepth, centerFalloff), 0, 1) : 0;
     const eased = proximity * proximity * (3 - 2 * proximity);
     return {
@@ -125,7 +162,10 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       const dragged = c.body === draggingBody;
       const preview = dragged && c === snapCandidate ? snapPreviewState : null;
       const angle = dragged && preview?.shouldSnap ? 0 : c.body.angle;
-      const scale = preview?.shouldSnap && preview.proximity > 0 ? ` scale(${1 + preview.proximity * 0.012})` : "";
+      const scale =
+        preview?.shouldSnap && preview.proximity > 0
+          ? ` scale(${1 + preview.proximity * 0.012})`
+          : "";
       c.element.style.transform = `translate(${c.body.position.x - c.width / 2}px, ${c.body.position.y - c.height / 2}px) rotate(${angle}rad)${scale}`;
     }
   }
@@ -155,22 +195,41 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
     clearLaunchTimer();
     clearSnapState();
     setDropzoneVisible(false);
-    if (windowResizeHandler) { window.removeEventListener("resize", windowResizeHandler); windowResizeHandler = null; }
-    if (resizeTimer !== null) { window.clearTimeout(resizeTimer); resizeTimer = null; }
-    if (agitationTimer !== null) { window.clearInterval(agitationTimer); agitationTimer = null; }
+    if (windowResizeHandler) {
+      window.removeEventListener("resize", windowResizeHandler);
+      windowResizeHandler = null;
+    }
+    if (resizeTimer !== null) {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = null;
+    }
+    if (agitationTimer !== null) {
+      window.clearInterval(agitationTimer);
+      agitationTimer = null;
+    }
     if (mouseConstraint) {
-      for (const evt of ["startdrag", "enddrag", "mousedown", "mouseup"]) Matter.Events.off(mouseConstraint, evt);
+      for (const evt of ["startdrag", "enddrag", "mousedown", "mouseup"])
+        Matter.Events.off(mouseConstraint, evt);
     }
     if (mouse) {
       const m = mouse as MatterMouseHandlers;
       for (const [ev, fn] of [
-        ["mousemove", m.mousemove], ["mousedown", m.mousedown], ["mouseup", m.mouseup], ["wheel", m.mousewheel],
-        ["touchmove", m.mousemove], ["touchstart", m.mousedown], ["touchend", m.mouseup],
-      ] as const) m.element.removeEventListener(ev, fn);
+        ["mousemove", m.mousemove],
+        ["mousedown", m.mousedown],
+        ["mouseup", m.mouseup],
+        ["wheel", m.mousewheel],
+        ["touchmove", m.mousemove],
+        ["touchstart", m.mousedown],
+        ["touchend", m.mouseup],
+      ] as const)
+        m.element.removeEventListener(ev, fn);
       Matter.Mouse.clearSourceEvents(mouse);
     }
     if (engine) {
-      if (collisionHandler) { Matter.Events.off(engine, "collisionStart", collisionHandler); collisionHandler = null; }
+      if (collisionHandler) {
+        Matter.Events.off(engine, "collisionStart", collisionHandler);
+        collisionHandler = null;
+      }
       Matter.Composite.clear(engine.world, false);
       Matter.Engine.clear(engine);
     }
@@ -191,7 +250,10 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
     for (const el of els) {
       const isTitle = el.hasAttribute("data-author-fixed");
       const w = Math.max(el.offsetWidth, isTitle ? 260 : isMobile ? 60 : 120);
-      if (isTitle) { el.style.transform = `translate(${Math.max(24, bounds.width * 0.32 - w / 2)}px, 48px)`; continue; }
+      if (isTitle) {
+        el.style.transform = `translate(${Math.max(24, bounds.width * 0.32 - w / 2)}px, 48px)`;
+        continue;
+      }
       const x = Math.min(24 + (freeIdx % cols) * colW + (colW - w) / 2, bounds.width - w - 24);
       el.style.transform = `translate(${Math.max(24, x)}px, ${220 + Math.floor(freeIdx / cols) * 62}px)`;
       freeIdx++;
@@ -203,7 +265,10 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
     if (lastTimestamp === 0) lastTimestamp = timestamp;
     accumulatedTime += Math.min(48, timestamp - lastTimestamp);
     lastTimestamp = timestamp;
-    while (accumulatedTime >= STEP_MS) { Matter.Engine.update(engine, STEP_MS); accumulatedTime -= STEP_MS; }
+    while (accumulatedTime >= STEP_MS) {
+      Matter.Engine.update(engine, STEP_MS);
+      accumulatedTime -= STEP_MS;
+    }
 
     if (draggingBody) {
       const dragged = bodyToCapsule.get(draggingBody) ?? null;
@@ -213,15 +278,27 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
         setSnapState(dragged, preview.locked);
         if (dropzoneEl) {
           const pull = preview.strength * 0.12;
-          dropzoneEl.style.setProperty("--dropzone-magnet-x", `${clamp((dragged.body.position.x - preview.targetX) * pull, -18, 18).toFixed(2)}px`);
-          dropzoneEl.style.setProperty("--dropzone-magnet-y", `${clamp((dragged.body.position.y - preview.targetY) * pull, -12, 12).toFixed(2)}px`);
-          dropzoneEl.style.setProperty("--dropzone-magnet-scale", (1 + preview.proximity * 0.045).toFixed(3));
+          dropzoneEl.style.setProperty(
+            "--dropzone-magnet-x",
+            `${clamp((dragged.body.position.x - preview.targetX) * pull, -18, 18).toFixed(2)}px`,
+          );
+          dropzoneEl.style.setProperty(
+            "--dropzone-magnet-y",
+            `${clamp((dragged.body.position.y - preview.targetY) * pull, -12, 12).toFixed(2)}px`,
+          );
+          dropzoneEl.style.setProperty(
+            "--dropzone-magnet-scale",
+            (1 + preview.proximity * 0.045).toFixed(3),
+          );
         }
       } else {
         clearSnapState();
       }
       const a = draggingBody.angle;
-      Matter.Body.setAngle(draggingBody, a + (Math.round(a / (Math.PI * 2)) * Math.PI * 2 - a) * 0.14);
+      Matter.Body.setAngle(
+        draggingBody,
+        a + (Math.round(a / (Math.PI * 2)) * Math.PI * 2 - a) * 0.14,
+      );
       Matter.Body.setAngularVelocity(draggingBody, 0);
     }
     syncBodies();
@@ -230,26 +307,61 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
 
   function buildWorld(container: HTMLElement) {
     cleanup();
-    if (prefersReducedMotion()) { layoutStatic(container); return; }
+    if (prefersReducedMotion()) {
+      layoutStatic(container);
+      return;
+    }
     const els = Array.from(container.querySelectorAll<HTMLElement>("[data-author-capsule]"));
     dropzoneEl = container.querySelector<HTMLElement>("[data-author-dropzone]");
     const bounds = container.getBoundingClientRect();
     if (!els.length || bounds.width <= 0 || bounds.height <= 0) return;
 
-    engine = Matter.Engine.create({ gravity: { x: 0, y: 0.5 }, positionIterations: 10, velocityIterations: 6, constraintIterations: 4 });
+    engine = Matter.Engine.create({
+      gravity: { x: 0, y: 0.5 },
+      positionIterations: 10,
+      velocityIterations: 6,
+      constraintIterations: 4,
+    });
     mouse = Matter.Mouse.create(container);
     const m = mouse as MatterMouseHandlers;
     m.element.removeEventListener("wheel", m.mousewheel);
     Matter.Mouse.setOffset(mouse, { x: 0, y: 0 });
     mouse.pixelRatio = 1;
-    mouseConstraint = Matter.MouseConstraint.create(engine, { mouse, constraint: { stiffness: 0.22, damping: 0.16, render: { visible: false } } });
+    mouseConstraint = Matter.MouseConstraint.create(engine, {
+      mouse,
+      constraint: { stiffness: 0.22, damping: 0.16, render: { visible: false } },
+    });
 
     const { width: bw, height: bh } = bounds;
     const walls = [
-      Matter.Bodies.rectangle(bw / 2, bh + WALL_THICKNESS / 2, bw + WALL_THICKNESS * 2, WALL_THICKNESS, { isStatic: true }),
-      Matter.Bodies.rectangle(bw / 2, -WALL_THICKNESS / 2, bw + WALL_THICKNESS * 2, WALL_THICKNESS, { isStatic: true }),
-      Matter.Bodies.rectangle(-WALL_THICKNESS / 2, bh / 2, WALL_THICKNESS, bh + WALL_THICKNESS * 2, { isStatic: true }),
-      Matter.Bodies.rectangle(bw + WALL_THICKNESS / 2, bh / 2, WALL_THICKNESS, bh + WALL_THICKNESS * 2, { isStatic: true }),
+      Matter.Bodies.rectangle(
+        bw / 2,
+        bh + WALL_THICKNESS / 2,
+        bw + WALL_THICKNESS * 2,
+        WALL_THICKNESS,
+        { isStatic: true },
+      ),
+      Matter.Bodies.rectangle(
+        bw / 2,
+        -WALL_THICKNESS / 2,
+        bw + WALL_THICKNESS * 2,
+        WALL_THICKNESS,
+        { isStatic: true },
+      ),
+      Matter.Bodies.rectangle(
+        -WALL_THICKNESS / 2,
+        bh / 2,
+        WALL_THICKNESS,
+        bh + WALL_THICKNESS * 2,
+        { isStatic: true },
+      ),
+      Matter.Bodies.rectangle(
+        bw + WALL_THICKNESS / 2,
+        bh / 2,
+        WALL_THICKNESS,
+        bh + WALL_THICKNESS * 2,
+        { isStatic: true },
+      ),
     ];
 
     const gutter = Math.min(40, bw * 0.06);
@@ -259,25 +371,51 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       const initiallyStatic = element.hasAttribute("data-author-fixed");
       const width = Math.max(element.offsetWidth, initiallyStatic ? 288 : isMobile ? 60 : 120);
       const height = Math.max(element.offsetHeight, initiallyStatic ? 126 : isMobile ? 26 : 52);
-      const x = initiallyStatic ? Math.min(bw - width / 2 - 24, Math.max(width / 2 + 28, bw * 0.38)) : gutter + width / 2 + Math.random() * (usableW - width);
-      const y = initiallyStatic ? Math.min(bh * 0.22, height / 2 + 48) : height / 2 + 10 + Math.random() * (bh * 0.4);
+      const x = initiallyStatic
+        ? Math.min(bw - width / 2 - 24, Math.max(width / 2 + 28, bw * 0.38))
+        : gutter + width / 2 + Math.random() * (usableW - width);
+      const y = initiallyStatic
+        ? Math.min(bh * 0.22, height / 2 + 48)
+        : height / 2 + 10 + Math.random() * (bh * 0.4);
       const body = Matter.Bodies.rectangle(x, y, width, height, {
-        isStatic: initiallyStatic, restitution: 0.72, friction: 0.014, frictionStatic: 0,
-        frictionAir: 0.012, density: 0.0018, slop: 0.05, chamfer: { radius: height / 2 },
+        isStatic: initiallyStatic,
+        restitution: 0.72,
+        friction: 0.014,
+        frictionStatic: 0,
+        frictionAir: 0.012,
+        density: 0.0018,
+        slop: 0.05,
+        chamfer: { radius: height / 2 },
       });
       if (!initiallyStatic) {
-        Matter.Body.setVelocity(body, { x: (Math.random() - 0.5) * 1.8, y: 0.6 + Math.random() * 2.4 });
+        Matter.Body.setVelocity(body, {
+          x: (Math.random() - 0.5) * 1.8,
+          y: 0.6 + Math.random() * 2.4,
+        });
         Matter.Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.06);
       }
       const entry: CapsuleBody = {
-        body, element, initiallyStatic, released: !initiallyStatic, width, height,
-        skill: skills.value[index] ?? { title: element.getAttribute("aria-label") ?? "", color: "", officialUrl: "" },
+        body,
+        element,
+        initiallyStatic,
+        released: !initiallyStatic,
+        width,
+        height,
+        skill: skills.value[index] ?? {
+          title: element.getAttribute("aria-label") ?? "",
+          color: "",
+          officialUrl: "",
+        },
       };
       bodyToCapsule.set(body, entry);
       return entry;
     });
 
-    Matter.Composite.add(engine.world, [...walls, ...capsuleBodies.map((c) => c.body), mouseConstraint]);
+    Matter.Composite.add(engine.world, [
+      ...walls,
+      ...capsuleBodies.map((c) => c.body),
+      mouseConstraint,
+    ]);
 
     collisionHandler = (event) => {
       for (const pair of event.pairs) {
@@ -295,7 +433,10 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       const released = capsuleBodies.filter((c) => c.released);
       for (let i = 0; i < Math.min(2, released.length); i++) {
         const c = released[Math.floor(Math.random() * released.length)]!;
-        Matter.Body.applyForce(c.body, c.body.position, { x: (Math.random() - 0.5) * 0.006, y: -0.002 - Math.random() * 0.003 });
+        Matter.Body.applyForce(c.body, c.body.position, {
+          x: (Math.random() - 0.5) * 0.006,
+          y: -0.002 - Math.random() * 0.003,
+        });
       }
     }, 3600);
 
@@ -328,7 +469,8 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
         syncBodies();
         clearLaunchTimer();
         launchTimer = window.setTimeout(() => {
-          if (dragged.skill.officialUrl) window.open(dragged.skill.officialUrl, "_blank", "noopener,noreferrer");
+          if (dragged.skill.officialUrl)
+            window.open(dragged.skill.officialUrl, "_blank", "noopener,noreferrer");
           clearSnapState();
           setDropzoneVisible(false);
           clearLaunchTimer();
@@ -337,10 +479,16 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
         clearSnapState();
         setDropzoneVisible(false);
       }
-      window.setTimeout(() => { suppressNextClick = false; }, 120);
+      window.setTimeout(() => {
+        suppressNextClick = false;
+      }, 120);
     });
 
-    Matter.Events.on(mouseConstraint, "mouseup", () => { window.setTimeout(() => { suppressNextClick = false; }, 120); });
+    Matter.Events.on(mouseConstraint, "mouseup", () => {
+      window.setTimeout(() => {
+        suppressNextClick = false;
+      }, 120);
+    });
 
     windowResizeHandler = () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
@@ -357,11 +505,21 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
   function activateSkill(index: number) {
     const target = engine && !suppressNextClick ? capsuleBodies[index] : undefined;
     if (!target) return;
-    if (target.initiallyStatic && !target.released) { releaseCapsule(target); return; }
-    Matter.Body.setVelocity(target.body, { x: (Math.random() - 0.5) * 9, y: -5.2 - Math.random() * 2.1 });
+    if (target.initiallyStatic && !target.released) {
+      releaseCapsule(target);
+      return;
+    }
+    Matter.Body.setVelocity(target.body, {
+      x: (Math.random() - 0.5) * 9,
+      y: -5.2 - Math.random() * 2.1,
+    });
     Matter.Body.setAngularVelocity(target.body, (Math.random() - 0.5) * 0.28);
     for (const c of capsuleBodies) {
-      if (c !== target) Matter.Body.applyForce(c.body, c.body.position, { x: (Math.random() - 0.5) * 0.018, y: -0.004 - Math.random() * 0.008 });
+      if (c !== target)
+        Matter.Body.applyForce(c.body, c.body.position, {
+          x: (Math.random() - 0.5) * 0.018,
+          y: -0.004 - Math.random() * 0.008,
+        });
     }
   }
 
@@ -371,7 +529,13 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
   }
 
   onMounted(() => void setup());
-  watch(() => active.value, (nextActive) => { if (nextActive) void setup(); else cleanup(); });
+  watch(
+    () => active.value,
+    (nextActive) => {
+      if (nextActive) void setup();
+      else cleanup();
+    },
+  );
   onBeforeUnmount(cleanup);
 
   return { activateSkill };

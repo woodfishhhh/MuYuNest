@@ -66,7 +66,9 @@ export function useArticleReading(options: UseArticleReadingOptions) {
       const validIds = new Set(tocItems.map((item) => item.id));
       const headings =
         contentRoot && tocItems.length > 0
-          ? Array.from(contentRoot.querySelectorAll<HTMLElement>("h2[id], h3[id], h4[id]")).filter((el) => validIds.has(el.id))
+          ? Array.from(contentRoot.querySelectorAll<HTMLElement>("h2[id], h3[id], h4[id]")).filter(
+              (el) => validIds.has(el.id),
+            )
           : [];
       headingCache = { contentRoot, headings, tocItems, validIds };
     }
@@ -85,7 +87,10 @@ export function useArticleReading(options: UseArticleReadingOptions) {
       return;
     }
 
-    const activationTop = (options.scrollContainer.value?.getBoundingClientRect().top ?? 0) + HEADING_SCROLL_OFFSET + ACTIVE_HEADING_TOLERANCE;
+    const activationTop =
+      (options.scrollContainer.value?.getBoundingClientRect().top ?? 0) +
+      HEADING_SCROLL_OFFSET +
+      ACTIVE_HEADING_TOLERANCE;
     let current = headings[0]!;
     for (const heading of headings) {
       if (heading.getBoundingClientRect().top <= activationTop) current = heading;
@@ -118,7 +123,11 @@ export function useArticleReading(options: UseArticleReadingOptions) {
     observer = null;
 
     const { fallbackId, headings, validIds } = getObservedHeadings();
-    if (!options.contentRoot.value || options.tocItems.value.length === 0 || typeof IntersectionObserver === "undefined") {
+    if (
+      !options.contentRoot.value ||
+      options.tocItems.value.length === 0 ||
+      typeof IntersectionObserver === "undefined"
+    ) {
       keepActiveIdIfValid(fallbackId, validIds);
       return;
     }
@@ -132,7 +141,11 @@ export function useArticleReading(options: UseArticleReadingOptions) {
           updateActiveHeadingFromLayout();
         }
       },
-      { root: options.scrollContainer.value ?? null, rootMargin: `-${HEADING_SCROLL_OFFSET}px 0px -68% 0px`, threshold: [0.15, 0.45, 0.8] },
+      {
+        root: options.scrollContainer.value ?? null,
+        rootMargin: `-${HEADING_SCROLL_OFFSET}px 0px -68% 0px`,
+        threshold: [0.15, 0.45, 0.8],
+      },
     );
     headings.forEach((heading) => observer?.observe(heading));
   }
@@ -147,7 +160,10 @@ export function useArticleReading(options: UseArticleReadingOptions) {
     }
 
     activeId.value = id;
-    const behavior = !updateHash || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    const behavior =
+      !updateHash || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth";
     const container = options.scrollContainer.value;
     if (!container) {
       startPendingJump(id, null);
@@ -155,18 +171,34 @@ export function useArticleReading(options: UseArticleReadingOptions) {
       return;
     }
 
-    const nextTop = Math.max(0, target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - HEADING_SCROLL_OFFSET);
+    const nextTop = Math.max(
+      0,
+      target.getBoundingClientRect().top -
+        container.getBoundingClientRect().top +
+        container.scrollTop -
+        HEADING_SCROLL_OFFSET,
+    );
     startPendingJump(id, nextTop);
     container.scrollTo({ top: nextTop, behavior });
   }
 
   function restoreHash(): boolean {
     let id = "";
-    try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { return true; }
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return true;
+    }
     if (!id || !options.tocItems.value.some((item) => item.id === id)) return true;
     const root = options.contentRoot.value;
     const target = document.getElementById(id);
-    if (!root?.isConnected || !target || !root.contains(target) || !target.getClientRects().length || !options.scrollContainer.value?.isConnected) {
+    if (
+      !root?.isConnected ||
+      !target ||
+      !root.contains(target) ||
+      !target.getClientRects().length ||
+      !options.scrollContainer.value?.isConnected
+    ) {
       return false;
     }
     jumpToHeading(id, false);
@@ -192,7 +224,11 @@ export function useArticleReading(options: UseArticleReadingOptions) {
     const settle = () => {
       const root = options.contentRoot.value;
       const container = options.scrollContainer.value;
-      if (root?.isConnected && root.getClientRects().length && (!container || container.isConnected)) {
+      if (
+        root?.isConnected &&
+        root.getClientRects().length &&
+        (!container || container.isConnected)
+      ) {
         setupHeadingObserver();
         updateReadProgress();
         if (restoreHash()) return;
@@ -219,13 +255,20 @@ export function useArticleReading(options: UseArticleReadingOptions) {
   watch(
     () => options.tocItems.value.map((item) => item.id).join("|"),
     () => {
-      keepActiveIdIfValid(options.tocItems.value[0]?.id ?? "", new Set(options.tocItems.value.map((item) => item.id)));
+      keepActiveIdIfValid(
+        options.tocItems.value[0]?.id ?? "",
+        new Set(options.tocItems.value.map((item) => item.id)),
+      );
       void refresh();
     },
     { flush: "post", immediate: true },
   );
 
-  watch(() => options.contentRoot.value, () => void refresh(), { flush: "post", immediate: true });
+  watch(
+    () => options.contentRoot.value,
+    () => void refresh(),
+    { flush: "post", immediate: true },
+  );
 
   onBeforeUnmount(() => {
     cancelAnimationFrame(initialFrame);

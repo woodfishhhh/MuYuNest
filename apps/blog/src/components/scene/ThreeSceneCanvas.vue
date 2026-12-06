@@ -11,11 +11,20 @@ import {
   setSceneMagneticPointerTarget,
 } from "@/utils/magnetic-pointer";
 import type { HomeCardFlight } from "@/components/scene/home-card-flight";
-import { blendDockAnchors, getHomeGeometryAnchor } from "@/components/scene/home-card-flight/layout";
+import {
+  blendDockAnchors,
+  getHomeGeometryAnchor,
+} from "@/components/scene/home-card-flight/layout";
 import { createCircleTexture } from "@/components/scene/circle-texture";
 import { getBlogDockTransform, type DockRect } from "@/components/scene/blog-dock";
-import { getGeometryTransformTarget, hasEquivalentGeometryTransformMode } from "@/components/scene/geometry-transform";
-import { normalizeRotationForTween, shouldTweenRotation } from "@/components/scene/hypercube-rotation";
+import {
+  getGeometryTransformTarget,
+  hasEquivalentGeometryTransformMode,
+} from "@/components/scene/geometry-transform";
+import {
+  normalizeRotationForTween,
+  shouldTweenRotation,
+} from "@/components/scene/hypercube-rotation";
 import {
   resolveScenePointerDownAction,
   shouldRaycastSceneGeometry,
@@ -31,7 +40,11 @@ import {
 } from "@/components/scene/scene-frame-budget";
 import { createSceneRenderLoop, type SceneRenderLoop } from "@/components/scene/scene-render-loop";
 import { getSceneThemeActivity } from "@/components/scene/scene-theme-activity";
-import { resolveSceneWarpPulse, sampleSceneWarpPulse, type SceneWarpPulse } from "@/components/scene/scene-warp-pulse";
+import {
+  resolveSceneWarpPulse,
+  sampleSceneWarpPulse,
+  type SceneWarpPulse,
+} from "@/components/scene/scene-warp-pulse";
 import {
   createWorksOrbitCards,
   getWorksCenterMagnetStrength,
@@ -57,7 +70,9 @@ const router = useRouter();
 const { theme } = useTheme();
 
 const isCalmRoute = computed(() => route.name === "blog" || route.name === "post");
-const homeFlightVisible = computed(() => store.mode === "home" && !store.isFocusing && store.homeExperience === "collect");
+const homeFlightVisible = computed(
+  () => store.mode === "home" && !store.isFocusing && store.homeExperience === "collect",
+);
 const homeFlightReady = ref(false);
 const homeStarVisible = ref(false);
 const homeCardHovered = ref(false);
@@ -74,7 +89,12 @@ const isBlogDocking = ref(false);
 
 const hasWorkActionHover = computed(() => cardActionHovered.value && !cardGrabActive.value);
 const hasWorkCardGrabHover = computed(
-  () => store.mode === "works" && store.worksViewMode === "orbit" && cardHovered.value && !cardActionHovered.value && !cardGrabActive.value,
+  () =>
+    store.mode === "works" &&
+    store.worksViewMode === "orbit" &&
+    cardHovered.value &&
+    !cardActionHovered.value &&
+    !cardGrabActive.value,
 );
 
 const INTRO_START_POS = new THREE.Vector3(0, 1.5, 92);
@@ -140,7 +160,12 @@ const cameraTargetLook = new THREE.Vector3();
 const cameraLookDirection = new THREE.Vector3();
 const transformTargetPos = new THREE.Vector3();
 const lensCenter = new THREE.Vector2();
-const starView = { camera: null as unknown as THREE.PerspectiveCamera, width: 1, height: 1, pointer: smoothedPointer };
+const starView = {
+  camera: null as unknown as THREE.PerspectiveCamera,
+  width: 1,
+  height: 1,
+  pointer: smoothedPointer,
+};
 
 const getActiveGeometry = () => (theme.value === "day" ? mobius : hypercube);
 const getGeometryByTheme = (t: ThemeMode) => (t === "day" ? mobius : hypercube);
@@ -179,7 +204,14 @@ function updateBlogDock(immediate = false) {
     blogDock.progress = progress;
   } else if (blogDock.progress !== progress) {
     isBlogDocking.value = progress === 1;
-    gsap.to(blogDock, { progress, duration: 0.85, ease: "power2.inOut", onComplete: () => { isBlogDocking.value = false; } });
+    gsap.to(blogDock, {
+      progress,
+      duration: 0.85,
+      ease: "power2.inOut",
+      onComplete: () => {
+        isBlogDocking.value = false;
+      },
+    });
   }
 }
 
@@ -203,9 +235,20 @@ function applyBlogDock(elapsed: number) {
   const geometry = getActiveGeometry();
   if (!viewport || viewport.width <= 0 || viewport.height <= 0 || !geometry) return;
   const homeAnchor = getHomeGeometryAnchor(viewport);
-  const anchor = blendDockAnchors(homeAnchor, blogDockAnchor ?? homeAnchor, homeDock.progress, blogDock.progress);
+  const anchor = blendDockAnchors(
+    homeAnchor,
+    blogDockAnchor ?? homeAnchor,
+    homeDock.progress,
+    blogDock.progress,
+  );
   threeScene.camera.updateMatrixWorld();
-  const target = getBlogDockTransform(threeScene.camera, viewport, anchor, (theme.value === "day" ? 6 : 10) * geometry.group.scale.x, progress);
+  const target = getBlogDockTransform(
+    threeScene.camera,
+    viewport,
+    anchor,
+    (theme.value === "day" ? 6 : 10) * geometry.group.scale.x,
+    progress,
+  );
   geometryRoot.position.copy(target.position).multiplyScalar(progress);
   geometryRoot.scale.setScalar(1 + (target.scale - 1) * progress);
   geometryRoot.quaternion.identity().slerp(threeScene.camera.quaternion, progress);
@@ -219,7 +262,8 @@ function applyThemeGeometryState(nextTheme: ThemeMode) {
   if (!hypercube || !mobius) return;
   const activity = getSceneThemeActivity(nextTheme);
   const isDay = nextTheme === "day";
-  const usesCase = store.mode === "works" && (store.worksViewMode === "case" || !supportsWorksOrbit.value);
+  const usesCase =
+    store.mode === "works" && (store.worksViewMode === "case" || !supportsWorksOrbit.value);
   const activeOpacity = usesCase && !store.isFocusing ? (isMobile.value ? 0.14 : 0.32) : 1;
   hypercube.setOpacity(isDay ? 0 : activeOpacity);
   mobius.setOpacity(isDay ? activeOpacity : 0);
@@ -246,25 +290,51 @@ function applyGroupTransform(
     group.scale.setScalar(scale);
     return;
   }
-  const norm = normalizeRotationForTween({ x: group.rotation.x, y: group.rotation.y, z: group.rotation.z }, rotation);
+  const norm = normalizeRotationForTween(
+    { x: group.rotation.x, y: group.rotation.y, z: group.rotation.z },
+    rotation,
+  );
   group.rotation.set(norm.x, norm.y, norm.z);
-  gsap.to(group.position, { x: position.x, y: position.y, z: position.z, duration: 0.8, ease: "power2.out", overwrite: "auto" });
+  gsap.to(group.position, {
+    x: position.x,
+    y: position.y,
+    z: position.z,
+    duration: 0.8,
+    ease: "power2.out",
+    overwrite: "auto",
+  });
   if (shouldTweenRotation(norm, rotation)) {
     rotationTweens[key] = gsap.to(group.rotation, {
-      x: rotation.x, y: rotation.y, z: rotation.z, duration: 0.8, ease: "power2.out",
-      onComplete: () => { rotationTweens[key] = null; },
+      x: rotation.x,
+      y: rotation.y,
+      z: rotation.z,
+      duration: 0.8,
+      ease: "power2.out",
+      onComplete: () => {
+        rotationTweens[key] = null;
+      },
     });
   } else {
     group.rotation.set(rotation.x, rotation.y, rotation.z);
   }
-  gsap.to(group.scale, { x: scale, y: scale, z: scale, duration: 0.8, ease: "power2.out", overwrite: "auto" });
+  gsap.to(group.scale, {
+    x: scale,
+    y: scale,
+    z: scale,
+    duration: 0.8,
+    ease: "power2.out",
+    overwrite: "auto",
+  });
 }
 
 function applyThemeImmediate(nextTheme: ThemeMode) {
   if (!threeScene || !hypercube || !mobius || !starField) return;
   const isDay = nextTheme === "day";
   applyThemeGeometryState(nextTheme);
-  starField.setColor(isDay ? 0x111111 : 0xfcfcfc, isDay ? THREE.NormalBlending : THREE.AdditiveBlending);
+  starField.setColor(
+    isDay ? 0x111111 : 0xfcfcfc,
+    isDay ? THREE.NormalBlending : THREE.AdditiveBlending,
+  );
   starField.setOpacity(1);
   hypercube.group.scale.setScalar(isDay ? 0.001 : 1);
   mobius.group.scale.setScalar(isDay ? 1.7 : 0.001);
@@ -278,18 +348,42 @@ function updateGeometryTransform(immediate = false) {
   const w = container.value.clientWidth;
   const h = container.value.clientHeight;
   const splitOffset = supportsContentLayout(w)
-    ? 0.5 * 12 * Math.tan(THREE.MathUtils.degToRad(threeScene.camera.fov / 2)) * (w / Math.max(h, 1))
+    ? 0.5 *
+      12 *
+      Math.tan(THREE.MathUtils.degToRad(threeScene.camera.fov / 2)) *
+      (w / Math.max(h, 1))
     : 0;
-  const target = getGeometryTransformTarget({ mode: store.mode, isFocusing: store.isFocusing, isMobile: isMobile.value, inwardOffset: splitOffset * 0.9 });
+  const target = getGeometryTransformTarget({
+    mode: store.mode,
+    isFocusing: store.isFocusing,
+    isMobile: isMobile.value,
+    inwardOffset: splitOffset * 0.9,
+  });
   transformTargetPos.set(target.x, target.y, target.z);
 
   const resolveRot = (key: ThemeMode, grp: THREE.Group) =>
     store.isFocusing && theme.value === key
       ? { x: savedFocusRot[key].x, y: savedFocusRot[key].y, z: savedFocusRot[key].z }
-      : immediate ? DEFAULT_ROT[key] : { x: grp.rotation.x, y: grp.rotation.y, z: grp.rotation.z };
+      : immediate
+        ? DEFAULT_ROT[key]
+        : { x: grp.rotation.x, y: grp.rotation.y, z: grp.rotation.z };
 
-  applyGroupTransform(hypercube.group, "night", transformTargetPos, target.baseScale * (theme.value === "night" ? 1 : 0.001), resolveRot("night", hypercube.group), immediate);
-  applyGroupTransform(mobius.group, "day", transformTargetPos, target.baseScale * (theme.value === "day" ? 1.7 : 0.001), resolveRot("day", mobius.group), immediate);
+  applyGroupTransform(
+    hypercube.group,
+    "night",
+    transformTargetPos,
+    target.baseScale * (theme.value === "night" ? 1 : 0.001),
+    resolveRot("night", hypercube.group),
+    immediate,
+  );
+  applyGroupTransform(
+    mobius.group,
+    "day",
+    transformTargetPos,
+    target.baseScale * (theme.value === "day" ? 1.7 : 0.001),
+    resolveRot("day", mobius.group),
+    immediate,
+  );
 }
 
 function handleResize() {
@@ -316,9 +410,14 @@ function handleResize() {
 }
 
 const shouldContinueSceneLoop = () =>
-  !prefersReducedMotion || store.isFocusing || Boolean(worksOrbitCards?.isInteracting()) || Boolean(homeCardFlight?.isInteracting());
+  !prefersReducedMotion ||
+  store.isFocusing ||
+  Boolean(worksOrbitCards?.isInteracting()) ||
+  Boolean(homeCardFlight?.isInteracting());
 
-function handleVisibilityChange() { sceneLoop?.handleVisibilityChange(); }
+function handleVisibilityChange() {
+  sceneLoop?.handleVisibilityChange();
+}
 
 function handleReducedMotionChange(event: MediaQueryListEvent) {
   prefersReducedMotion = event.matches;
@@ -336,7 +435,12 @@ function handleReducedMotionChange(event: MediaQueryListEvent) {
 function updateWorksOrbitCards(elapsed = 0, delta = 0) {
   if (!container.value || !threeScene) return;
   const activeGeometry = getActiveGeometry();
-  const visible = store.mode === "works" && blogDock.progress === 0 && supportsWorksOrbit.value && !store.isFocusing && !!activeGeometry;
+  const visible =
+    store.mode === "works" &&
+    blogDock.progress === 0 &&
+    supportsWorksOrbit.value &&
+    !store.isFocusing &&
+    !!activeGeometry;
   if (!worksOrbitCards) {
     if (!visible) return;
     worksOrbitCards = createWorksOrbitCards({ theme: theme.value, works: getWorkProjects() });
@@ -347,16 +451,25 @@ function updateWorksOrbitCards(elapsed = 0, delta = 0) {
   else geometryWorldCenter.set(0, 0, 0);
 
   worksOrbitCards.update({
-    camera: threeScene.camera, center: geometryWorldCenter, delta, elapsed,
-    layout: store.worksViewMode, pointerNdc: pointer, reducedMotion: prefersReducedMotion,
-    viewport: worksViewport, visible,
+    camera: threeScene.camera,
+    center: geometryWorldCenter,
+    delta,
+    elapsed,
+    layout: store.worksViewMode,
+    pointerNdc: pointer,
+    reducedMotion: prefersReducedMotion,
+    viewport: worksViewport,
+    visible,
   });
   if (!visible) {
     worksOrbitCards.setHovered(null);
     worksOrbitCards.clearInteraction();
     clearWorkCardFlags();
   }
-  const ritual = visible && worksOrbitCards.isInteracting() ? getWorksCenterMagnetStrength(pointer, prefersReducedMotion) : 0;
+  const ritual =
+    visible && worksOrbitCards.isInteracting()
+      ? getWorksCenterMagnetStrength(pointer, prefersReducedMotion)
+      : 0;
   hypercube?.setInteractionIntensity(theme.value === "night" ? ritual : 0);
   mobius?.setInteractionIntensity(theme.value === "day" ? ritual : 0);
   worksRitualIntensity = ritual;
@@ -388,28 +501,59 @@ function getStarWarpIntensity(elapsed: number) {
 function updateStarLens(delta: number) {
   if (!starField) return;
   const target =
-    lensPointerActive && !prefersReducedMotion && !isCalmRoute.value && !store.isFocusing &&
-    !worksOrbitCards?.isInteracting() && !homeCardFlight?.isInteracting() ? 1 : 0;
+    lensPointerActive &&
+    !prefersReducedMotion &&
+    !isCalmRoute.value &&
+    !store.isFocusing &&
+    !worksOrbitCards?.isInteracting() &&
+    !homeCardFlight?.isInteracting()
+      ? 1
+      : 0;
   if (target === 0 && lensStrength === 0) return;
   if (lensStrength === 0) lensCenter.copy(pointer);
   else if (target > 0) lensCenter.lerp(pointer, 1 - Math.exp(-delta * 14));
-  lensStrength += (target - lensStrength) * (1 - Math.exp(-delta * (target > lensStrength ? 5 : 8)));
+  lensStrength +=
+    (target - lensStrength) * (1 - Math.exp(-delta * (target > lensStrength ? 5 : 8)));
   if (target === 0 && lensStrength < 0.002) lensStrength = 0;
-  starField.setLens(lensCenter, lensStrength, sceneViewport.width / Math.max(sceneViewport.height, 1));
+  starField.setLens(
+    lensCenter,
+    lensStrength,
+    sceneViewport.width / Math.max(sceneViewport.height, 1),
+  );
 }
 
 function getSceneFrameInterval(now: number) {
-  if (prefersReducedMotion || !shouldContinueSceneLoop() || !isCalmRoute.value || !introCompleted || warpPulses.length > 0) return 0;
+  if (
+    prefersReducedMotion ||
+    !shouldContinueSceneLoop() ||
+    !isCalmRoute.value ||
+    !introCompleted ||
+    warpPulses.length > 0
+  )
+    return 0;
   return now - calmRouteSince >= 1.2 ? CALM_SCENE_FRAME_INTERVAL : 0;
 }
 
 async function ensureHomeCardFlight() {
-  if (homeCardFlight || homeFlightLoading || !threeScene || !container.value || !homeFlightVisible.value) return;
+  if (
+    homeCardFlight ||
+    homeFlightLoading ||
+    !threeScene ||
+    !container.value ||
+    !homeFlightVisible.value
+  )
+    return;
   homeFlightLoading = true;
   const mountedScene = threeScene;
   try {
     const { createHomeCardFlight } = await import("@/components/scene/home-card-flight");
-    if (sceneDisposed || threeScene !== mountedScene || !container.value || !homeFlightVisible.value) return;
+    if (
+      sceneDisposed ||
+      threeScene !== mountedScene ||
+      !container.value ||
+      !homeFlightVisible.value
+    )
+      return;
     homeCardFlight = createHomeCardFlight({
       renderer: mountedScene.renderer,
       width: Math.max(container.value.clientWidth, 1),
@@ -421,9 +565,13 @@ async function ensureHomeCardFlight() {
         homeFlightReady.value = true;
         sceneLoop?.requestRender();
       },
-      onError: (error) => { console.error("Home card assets failed to load", error); },
+      onError: (error) => {
+        console.error("Home card assets failed to load", error);
+      },
     });
-  } finally { homeFlightLoading = false; }
+  } finally {
+    homeFlightLoading = false;
+  }
 }
 
 function renderSceneFrame() {
@@ -460,8 +608,12 @@ function updatePointerFromEvent(event: PointerEvent | MouseEvent) {
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 }
 
-const onPointerDown = () => { if (store.isFocusing) isDragging.value = true; };
-const onPointerUp = () => { isDragging.value = false; };
+const onPointerDown = () => {
+  if (store.isFocusing) isDragging.value = true;
+};
+const onPointerUp = () => {
+  isDragging.value = false;
+};
 const onPointerLeave = () => {
   isDragging.value = false;
   pointerInsideCanvas = false;
@@ -471,7 +623,11 @@ const onPointerLeave = () => {
   if (prefersReducedMotion) sceneLoop?.requestRender();
 };
 const onClickBackground = (event: MouseEvent) => {
-  if (suppressNextCanvasClick) { suppressNextCanvasClick = false; event.stopPropagation(); return; }
+  if (suppressNextCanvasClick) {
+    suppressNextCanvasClick = false;
+    event.stopPropagation();
+    return;
+  }
   if (event.target === canvasRef.value && !homeFlightVisible.value) store.triggerStep();
 };
 
@@ -480,18 +636,38 @@ function handlePointerMove(event: PointerEvent) {
   lensPointerActive = event.pointerType === "mouse";
   updatePointerFromEvent(event);
   if (homeFlightVisible.value && homeCardFlight) {
-    if (homeCardFlight.isInteracting()) { event.stopPropagation(); homeCardFlight.drag(pointer); }
+    if (homeCardFlight.isInteracting()) {
+      event.stopPropagation();
+      homeCardFlight.drag(pointer);
+    }
     homeCardHovered.value = !!homeCardFlight.pick(pointer);
   }
-  if (worksOrbitCards?.isInteracting()) { event.stopPropagation(); worksOrbitCards.drag(pointer); }
-  if (prefersReducedMotion && (store.mode === "works" || homeFlightVisible.value)) sceneLoop?.requestRender();
+  if (worksOrbitCards?.isInteracting()) {
+    event.stopPropagation();
+    worksOrbitCards.drag(pointer);
+  }
+  if (prefersReducedMotion && (store.mode === "works" || homeFlightVisible.value))
+    sceneLoop?.requestRender();
 }
 
 function syncWorksMagneticPointerTarget(hit: ReturnType<WorksOrbitCards["pick"]>) {
-  const screenBounds = pointerInsideCanvas && hit && container.value ? worksOrbitCards?.getActionScreenBounds(hit) : null;
+  const screenBounds =
+    pointerInsideCanvas && hit && container.value
+      ? worksOrbitCards?.getActionScreenBounds(hit)
+      : null;
   const viewport = screenBounds ? (sceneRect ?? measureSceneRect()) : null;
-  if (!hit || !screenBounds || !viewport) { clearSceneMagneticPointerTarget(); return; }
-  setSceneMagneticPointerTarget(projectNdcBoundsToPointerTarget(`works-action:${hit.slug}:${hit.action}`, screenBounds, viewport, 4));
+  if (!hit || !screenBounds || !viewport) {
+    clearSceneMagneticPointerTarget();
+    return;
+  }
+  setSceneMagneticPointerTarget(
+    projectNdcBoundsToPointerTarget(
+      `works-action:${hit.slug}:${hit.action}`,
+      screenBounds,
+      viewport,
+      4,
+    ),
+  );
 }
 
 function setHomeWheelListening(listening: boolean) {
@@ -503,7 +679,12 @@ function setHomeWheelListening(listening: boolean) {
 
 function handleHomeWheel(event: WheelEvent) {
   if (!homeFlightVisible.value || !homeCardFlight?.isInteracting() || event.ctrlKey) return;
-  const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? (container.value?.clientHeight ?? window.innerHeight) : 1;
+  const unit =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? (container.value?.clientHeight ?? window.innerHeight)
+        : 1;
   const scale = homeCardFlight.zoomHeld(event.deltaY * unit);
   if (scale === undefined) return;
   event.preventDefault();
@@ -512,12 +693,18 @@ function handleHomeWheel(event: WheelEvent) {
 }
 
 function handleHomeTouchMove(event: TouchEvent) {
-  if (homeCardFlight?.isInteracting()) { event.preventDefault(); event.stopPropagation(); }
+  if (homeCardFlight?.isInteracting()) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 }
 
 function releaseCardInteraction(event?: PointerEvent) {
   const releaseCapture = () => {
-    if (event?.currentTarget instanceof HTMLElement && event.currentTarget.hasPointerCapture(event.pointerId)) {
+    if (
+      event?.currentTarget instanceof HTMLElement &&
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
@@ -531,7 +718,10 @@ function releaseCardInteraction(event?: PointerEvent) {
     return;
   }
   if (!worksOrbitCards?.isInteracting()) return;
-  if (event) { updatePointerFromEvent(event); worksOrbitCards.drag(pointer); }
+  if (event) {
+    updatePointerFromEvent(event);
+    worksOrbitCards.drag(pointer);
+  }
   event?.stopPropagation();
   suppressNextCanvasClick = true;
   const result = worksOrbitCards.release(sceneTimer?.getElapsed() ?? 0);
@@ -554,7 +744,8 @@ function handleCanvasPointerDown(event: PointerEvent) {
     homeCardGrabActive.value = true;
     homeCardScale.value = 1;
     setHomeWheelListening(true);
-    if (event.currentTarget instanceof HTMLCanvasElement) event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.currentTarget instanceof HTMLCanvasElement)
+      event.currentTarget.setPointerCapture(event.pointerId);
     sceneLoop?.syncMotion();
     return;
   }
@@ -564,13 +755,19 @@ function handleCanvasPointerDown(event: PointerEvent) {
     const actionHit = worksOrbitCards?.pick(raycaster, pointer);
     const cardHit = worksOrbitCards?.pickHover(raycaster, pointer);
     const action = resolveScenePointerDownAction({
-      mode: store.mode, worksViewMode: store.worksViewMode, isFocusing: store.isFocusing,
-      isMobile: !supportsWorksOrbit.value, hasWorksActionHit: !!actionHit, hasWorksCardHit: !!cardHit, hasGeometryHit: false,
+      mode: store.mode,
+      worksViewMode: store.worksViewMode,
+      isFocusing: store.isFocusing,
+      isMobile: !supportsWorksOrbit.value,
+      hasWorksActionHit: !!actionHit,
+      hasWorksCardHit: !!cardHit,
+      hasGeometryHit: false,
     });
     if (action === "grab-card" && cardHit) {
       event.stopPropagation();
       suppressNextCanvasClick = true;
-      if (event.currentTarget instanceof HTMLCanvasElement) event.currentTarget.setPointerCapture(event.pointerId);
+      if (event.currentTarget instanceof HTMLCanvasElement)
+        event.currentTarget.setPointerCapture(event.pointerId);
       worksOrbitCards?.beginDrag(cardHit, pointer);
       cardHovered.value = true;
       cardGrabActive.value = true;
@@ -584,18 +781,33 @@ function handleCanvasPointerDown(event: PointerEvent) {
     return;
   }
 
-  if (!shouldRaycastSceneGeometry(store.mode, store.worksViewMode, store.isFocusing, isMobile.value, store.homeExperience)) return;
+  if (
+    !shouldRaycastSceneGeometry(
+      store.mode,
+      store.worksViewMode,
+      store.isFocusing,
+      isMobile.value,
+      store.homeExperience,
+    )
+  )
+    return;
   const activeGeometry = getActiveGeometry();
   if (!activeGeometry) return;
   const action = resolveScenePointerDownAction({
-    mode: store.mode, worksViewMode: store.worksViewMode, isFocusing: store.isFocusing, isMobile: isMobile.value,
-    hasWorksActionHit: false, hasWorksCardHit: false,
+    mode: store.mode,
+    worksViewMode: store.worksViewMode,
+    isFocusing: store.isFocusing,
+    isMobile: isMobile.value,
+    hasWorksActionHit: false,
+    hasWorksCardHit: false,
     hasGeometryHit: raycaster.intersectObject(activeGeometry.hitMesh).length > 0,
     homeExperience: store.homeExperience,
   });
   if (action !== "focus-geometry") return;
   event.stopPropagation();
-  (theme.value === "day" ? savedFocusRot.day : savedFocusRot.night).copy(activeGeometry.group.rotation);
+  (theme.value === "day" ? savedFocusRot.day : savedFocusRot.night).copy(
+    activeGeometry.group.rotation,
+  );
   store.goHome();
   store.enterFocus();
   void router.push(getRouteLocationForSiteMode("home"));
@@ -612,7 +824,12 @@ onMounted(async () => {
   isMobile.value = !supportsContentLayout(w);
   supportsWorksOrbit.value = supportsWorksOrbitViewport(w);
 
-  threeScene = useThreeScene({ canvas: canvasRef.value, height: h, transparentBackground: true, width: w });
+  threeScene = useThreeScene({
+    canvas: canvasRef.value,
+    height: h,
+    transparentBackground: true,
+    width: w,
+  });
   adaptivePixelRatio = createAdaptivePixelRatio(getScenePixelRatioCap(window.devicePixelRatio));
   calmRouteSince = performance.now() / 1000;
   measureSceneRect();
@@ -631,10 +848,19 @@ onMounted(async () => {
   const { TrackballControls } = await import("three/examples/jsm/controls/TrackballControls.js");
   if (sceneDisposed || threeScene !== mountedScene || !container.value || !canvasRef.value) return;
   const nextControls = new TrackballControls(mountedScene.camera, mountedScene.renderer.domElement);
-  if (sceneDisposed || threeScene !== mountedScene || !container.value || !canvasRef.value) { nextControls.dispose(); return; }
+  if (sceneDisposed || threeScene !== mountedScene || !container.value || !canvasRef.value) {
+    nextControls.dispose();
+    return;
+  }
   controls = Object.assign(nextControls, {
-    noZoom: false, noPan: true, rotateSpeed: 2, zoomSpeed: 0.9,
-    staticMoving: false, dynamicDampingFactor: 0.08, maxDistance: 15, enabled: store.isFocusing,
+    noZoom: false,
+    noPan: true,
+    rotateSpeed: 2,
+    zoomSpeed: 0.9,
+    staticMoving: false,
+    dynamicDampingFactor: 0.08,
+    maxDistance: 15,
+    enabled: store.isFocusing,
   });
 
   applyThemeImmediate(theme.value);
@@ -653,13 +879,17 @@ onMounted(async () => {
   if (typeof window.matchMedia === "function") {
     reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     prefersReducedMotion = reducedMotionQuery.matches;
-    if (typeof reducedMotionQuery.addEventListener === "function") reducedMotionQuery.addEventListener("change", handleReducedMotionChange);
+    if (typeof reducedMotionQuery.addEventListener === "function")
+      reducedMotionQuery.addEventListener("change", handleReducedMotionChange);
     else reducedMotionQuery.addListener(handleReducedMotionChange);
   }
 
   updateBlogDock(true);
   void document.fonts?.ready.then(() => {
-    if (!sceneDisposed) { measureBlogDock(); sceneLoop?.requestRender(); }
+    if (!sceneDisposed) {
+      measureBlogDock();
+      sceneLoop?.requestRender();
+    }
   });
   sceneTimer = new THREE.Timer();
   sceneTimer.connect(document);
@@ -675,14 +905,22 @@ onMounted(async () => {
     const delta = sceneTimer.getDelta();
     const elapsed = sceneTimer.getElapsed();
     const frameCapped = frameInterval > 0;
-    const nextDpr = frameCapped || lastFrameWasCapped ? null : (adaptivePixelRatio?.sample(delta) ?? null);
+    const nextDpr =
+      frameCapped || lastFrameWasCapped ? null : (adaptivePixelRatio?.sample(delta) ?? null);
     lastFrameWasCapped = frameCapped;
     if (nextDpr !== null) threeScene.renderer.setPixelRatio(nextDpr);
 
     const activeGeometry = getActiveGeometry();
     hypercube.setDockProgress(blogDock.progress);
     activeGeometry?.update(prefersReducedMotion ? 0 : delta);
-    if (activeGeometry && !store.isFocusing && !prefersReducedMotion && !worksOrbitCards?.isInteracting() && !rotationTweens.night && !rotationTweens.day) {
+    if (
+      activeGeometry &&
+      !store.isFocusing &&
+      !prefersReducedMotion &&
+      !worksOrbitCards?.isInteracting() &&
+      !rotationTweens.night &&
+      !rotationTweens.day
+    ) {
       activeGeometry.group.rotation.y += delta * 0.1;
       activeGeometry.group.rotation.x += delta * 0.05;
     }
@@ -700,7 +938,11 @@ onMounted(async () => {
         threeScene.camera.lookAt(cameraTargetLook);
       } else if (!introCompleted) {
         const p = Math.min(Math.max((elapsed - introStartTime) / 1.8, 0), 1);
-        threeScene.camera.position.lerpVectors(INTRO_START_POS, cameraTargetPosition, 1 - (1 - p) ** 4);
+        threeScene.camera.position.lerpVectors(
+          INTRO_START_POS,
+          cameraTargetPosition,
+          1 - (1 - p) ** 4,
+        );
         threeScene.camera.lookAt(cameraTargetLook);
         if (p >= 1) introCompleted = true;
       } else {
@@ -727,11 +969,19 @@ onMounted(async () => {
     applyBlogDock(elapsed);
     homeCardFlight?.update(delta, homeFlightVisible.value, prefersReducedMotion);
     homeStarVisible.value = homeFlightVisible.value && !!homeCardFlight?.isStarVisible();
-    if (!homeFlightVisible.value) { homeCardHovered.value = false; homeCardGrabActive.value = false; }
+    if (!homeFlightVisible.value) {
+      homeCardHovered.value = false;
+      homeCardGrabActive.value = false;
+    }
     if (homeWheelListening && !homeCardFlight?.isInteracting()) setHomeWheelListening(false);
     updateWorksOrbitCards(elapsed, delta);
 
-    if (!store.isFocusing && store.mode === "works" && supportsWorksOrbit.value && worksOrbitCards?.group.visible) {
+    if (
+      !store.isFocusing &&
+      store.mode === "works" &&
+      supportsWorksOrbit.value &&
+      worksOrbitCards?.group.visible
+    ) {
       if (pointerInsideCanvas || worksOrbitCards.isInteracting()) {
         raycaster.setFromCamera(pointer, threeScene.camera);
         const worksHit = worksOrbitCards.pick(raycaster, pointer);
@@ -746,13 +996,26 @@ onMounted(async () => {
         clearSceneMagneticPointerTarget();
         clearWorkCardFlags();
       }
-    } else if (worksOrbitCards || cardHovered.value || cardActionHovered.value || cardGrabActive.value) {
+    } else if (
+      worksOrbitCards ||
+      cardHovered.value ||
+      cardActionHovered.value ||
+      cardGrabActive.value
+    ) {
       worksOrbitCards?.setHovered(null);
       clearSceneMagneticPointerTarget();
       clearWorkCardFlags();
     }
 
-    const canRaycastGeo = activeGeometry && shouldRaycastSceneGeometry(store.mode, store.worksViewMode, store.isFocusing, isMobile.value, store.homeExperience);
+    const canRaycastGeo =
+      activeGeometry &&
+      shouldRaycastSceneGeometry(
+        store.mode,
+        store.worksViewMode,
+        store.isFocusing,
+        isMobile.value,
+        store.homeExperience,
+      );
     if (canRaycastGeo && shouldRunSceneHoverRaycast(elapsed, lastGeometryHoverRaycastAt)) {
       lastGeometryHoverRaycastAt = elapsed;
       raycaster.setFromCamera(pointer, threeScene.camera);
@@ -762,9 +1025,14 @@ onMounted(async () => {
     }
 
     if (activeGeometry) {
-      const targetColor = theme.value === "day"
-        ? (geometryHovered.value ? DAY_HOVER : DAY_IDLE)
-        : (geometryHovered.value ? NIGHT_HOVER : NIGHT_IDLE);
+      const targetColor =
+        theme.value === "day"
+          ? geometryHovered.value
+            ? DAY_HOVER
+            : DAY_IDLE
+          : geometryHovered.value
+            ? NIGHT_HOVER
+            : NIGHT_IDLE;
       activeGeometry.lerpColor(targetColor, prefersReducedMotion ? 1 : 0.1);
     }
     renderSceneFrame();
@@ -774,70 +1042,89 @@ onMounted(async () => {
     isHidden: () => document.hidden,
     shouldContinue: shouldContinueSceneLoop,
     onTick: tick,
-    onResume: () => { sceneTimer?.reset(); lastRenderedAt = null; },
+    onResume: () => {
+      sceneTimer?.reset();
+      lastRenderedAt = null;
+    },
   });
   sceneLoop.start();
 });
 
-watch(() => store.mode, (mode, prev) => {
-  adaptivePixelRatio?.noteContextChange();
-  updateBlogDock();
-  void ensureHomeCardFlight();
-  homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
-  clearSceneMagneticPointerTarget();
-  geometryHovered.value = false;
-  lastGeometryHoverRaycastAt = Number.NEGATIVE_INFINITY;
-  if (!hasEquivalentGeometryTransformMode(mode, prev)) updateGeometryTransform();
-  applyThemeGeometryState(theme.value);
-  updateWorksOrbitCards();
-  sceneLoop?.requestRender();
-});
+watch(
+  () => store.mode,
+  (mode, prev) => {
+    adaptivePixelRatio?.noteContextChange();
+    updateBlogDock();
+    void ensureHomeCardFlight();
+    homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
+    clearSceneMagneticPointerTarget();
+    geometryHovered.value = false;
+    lastGeometryHoverRaycastAt = Number.NEGATIVE_INFINITY;
+    if (!hasEquivalentGeometryTransformMode(mode, prev)) updateGeometryTransform();
+    applyThemeGeometryState(theme.value);
+    updateWorksOrbitCards();
+    sceneLoop?.requestRender();
+  },
+);
 
-watch(() => (typeof route.name === "string" ? route.name : null), (to, from) => {
-  if (isCalmRoute.value) calmRouteSince = performance.now() / 1000;
-  adaptivePixelRatio?.noteContextChange();
-  handleRouteWarp(from, to);
-  sceneLoop?.requestRender();
-});
+watch(
+  () => (typeof route.name === "string" ? route.name : null),
+  (to, from) => {
+    if (isCalmRoute.value) calmRouteSince = performance.now() / 1000;
+    adaptivePixelRatio?.noteContextChange();
+    handleRouteWarp(from, to);
+    sceneLoop?.requestRender();
+  },
+);
 
-watch(() => store.homeExperience, () => {
-  updateBlogDock();
-  void ensureHomeCardFlight();
-  homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
-  homeCardHovered.value = false;
-  homeCardGrabActive.value = false;
-  geometryHovered.value = false;
-  clearSceneMagneticPointerTarget();
-  sceneLoop?.requestRender();
-});
+watch(
+  () => store.homeExperience,
+  () => {
+    updateBlogDock();
+    void ensureHomeCardFlight();
+    homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
+    homeCardHovered.value = false;
+    homeCardGrabActive.value = false;
+    geometryHovered.value = false;
+    clearSceneMagneticPointerTarget();
+    sceneLoop?.requestRender();
+  },
+);
 
-watch(() => store.worksViewMode, () => {
-  clearSceneMagneticPointerTarget();
-  clearWorkCardFlags();
-  worksOrbitCards?.clearInteraction();
-  worksOrbitCards?.setHovered(null);
-  applyThemeGeometryState(theme.value);
-  updateWorksOrbitCards();
-  sceneLoop?.requestRender();
-});
+watch(
+  () => store.worksViewMode,
+  () => {
+    clearSceneMagneticPointerTarget();
+    clearWorkCardFlags();
+    worksOrbitCards?.clearInteraction();
+    worksOrbitCards?.setHovered(null);
+    applyThemeGeometryState(theme.value);
+    updateWorksOrbitCards();
+    sceneLoop?.requestRender();
+  },
+);
 
-watch(() => store.isFocusing, (focusing) => {
-  updateBlogDock();
-  void ensureHomeCardFlight();
-  homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
-  if (controls) controls.enabled = focusing;
-  lastGeometryHoverRaycastAt = Number.NEGATIVE_INFINITY;
-  applyThemeGeometryState(theme.value);
-  updateGeometryTransform();
-  updateWorksOrbitCards();
-  sceneLoop?.syncMotion();
-  sceneLoop?.requestRender();
-});
+watch(
+  () => store.isFocusing,
+  (focusing) => {
+    updateBlogDock();
+    void ensureHomeCardFlight();
+    homeCardFlight?.update(0, homeFlightVisible.value, prefersReducedMotion);
+    if (controls) controls.enabled = focusing;
+    lastGeometryHoverRaycastAt = Number.NEGATIVE_INFINITY;
+    applyThemeGeometryState(theme.value);
+    updateGeometryTransform();
+    updateWorksOrbitCards();
+    sceneLoop?.syncMotion();
+    sceneLoop?.requestRender();
+  },
+);
 
 watch(theme, (nextTheme) => {
   homeCardFlight?.setTheme(nextTheme);
   const geo = getGeometryByTheme(nextTheme);
-  if (store.isFocusing && geo) (nextTheme === "day" ? savedFocusRot.day : savedFocusRot.night).copy(geo.group.rotation);
+  if (store.isFocusing && geo)
+    (nextTheme === "day" ? savedFocusRot.day : savedFocusRot.night).copy(geo.group.rotation);
   clearWorkCardFlags();
   geometryHovered.value = false;
   lastGeometryHoverRaycastAt = Number.NEGATIVE_INFINITY;
@@ -867,20 +1154,48 @@ onBeforeUnmount(() => {
     canvasRef.value.removeEventListener("touchmove", handleHomeTouchMove);
   }
   if (reducedMotionQuery) {
-    if (typeof reducedMotionQuery.removeEventListener === "function") reducedMotionQuery.removeEventListener("change", handleReducedMotionChange);
+    if (typeof reducedMotionQuery.removeEventListener === "function")
+      reducedMotionQuery.removeEventListener("change", handleReducedMotionChange);
     else reducedMotionQuery.removeListener(handleReducedMotionChange);
   }
-  for (const key of ["night", "day"] as const) { rotationTweens[key]?.kill(); rotationTweens[key] = null; }
+  for (const key of ["night", "day"] as const) {
+    rotationTweens[key]?.kill();
+    rotationTweens[key] = null;
+  }
   for (const geo of [hypercube, mobius]) {
     if (!geo) continue;
     gsap.killTweensOf(geo.group.position);
     gsap.killTweensOf(geo.group.rotation);
     gsap.killTweensOf(geo.group.scale);
   }
-  for (const resource of [homeCardFlight, starField, hypercube, mobius, worksOrbitCards, circleTexture, controls, sceneTimer, threeScene]) {
+  for (const resource of [
+    homeCardFlight,
+    starField,
+    hypercube,
+    mobius,
+    worksOrbitCards,
+    circleTexture,
+    controls,
+    sceneTimer,
+    threeScene,
+  ]) {
     resource?.dispose();
   }
-  homeCardFlight = starField = hypercube = mobius = geometryRoot = worksOrbitCards = circleTexture = controls = sceneTimer = threeScene = sceneLoop = reducedMotionQuery = adaptivePixelRatio = lastRenderedAt = null;
+  homeCardFlight =
+    starField =
+    hypercube =
+    mobius =
+    geometryRoot =
+    worksOrbitCards =
+    circleTexture =
+    controls =
+    sceneTimer =
+    threeScene =
+    sceneLoop =
+    reducedMotionQuery =
+    adaptivePixelRatio =
+    lastRenderedAt =
+      null;
 });
 </script>
 

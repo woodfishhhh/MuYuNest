@@ -9,18 +9,60 @@ import { promisify } from "node:util";
 import yaml from "js-yaml";
 import { chromium } from "playwright";
 
-import { getFriendLinkStatusPath, normalizeFriendLinkUrl, readFriendLinkStatus, writeFriendLinkStatus } from "./content/friend-link-status.js";
+import {
+  getFriendLinkStatusPath,
+  normalizeFriendLinkUrl,
+  readFriendLinkStatus,
+  writeFriendLinkStatus,
+} from "./content/friend-link-status.js";
 import { resolveAssetReference, toSitePublicUrl } from "./content/generator-core.js";
 import { resolveBlogPaths, type BlogPathOverrides } from "./paths.js";
 
 const execFileAsync = promisify(execFile);
 
-export interface FriendLinkIssueData { siteName: string; siteUrl: string; friendPageUrl: string; avatarUrl: string; description: string; contact: string; }
-export interface FriendLinkData { name: string; link: string; avatar?: string; descr?: string; className?: string; offline?: boolean; }
-export interface GitHubIssue { body?: string | null; comments_url?: string; created_at: string; html_url?: string; number: number; pull_request?: unknown; state?: string; title: string; }
-export interface OwnFriendLink { avatar: string; descr: string; link: string; name: string; }
-export interface ReciprocalLinkCheckResult { checkedUrls: string[]; found: boolean; matchedUrl?: string; indeterminate?: boolean; }
-export interface FriendLinkAvailabilityResult { available: boolean; status?: number; error?: string; }
+export interface FriendLinkIssueData {
+  siteName: string;
+  siteUrl: string;
+  friendPageUrl: string;
+  avatarUrl: string;
+  description: string;
+  contact: string;
+}
+export interface FriendLinkData {
+  name: string;
+  link: string;
+  avatar?: string;
+  descr?: string;
+  className?: string;
+  offline?: boolean;
+}
+export interface GitHubIssue {
+  body?: string | null;
+  comments_url?: string;
+  created_at: string;
+  html_url?: string;
+  number: number;
+  pull_request?: unknown;
+  state?: string;
+  title: string;
+}
+export interface OwnFriendLink {
+  avatar: string;
+  descr: string;
+  link: string;
+  name: string;
+}
+export interface ReciprocalLinkCheckResult {
+  checkedUrls: string[];
+  found: boolean;
+  matchedUrl?: string;
+  indeterminate?: boolean;
+}
+export interface FriendLinkAvailabilityResult {
+  available: boolean;
+  status?: number;
+  error?: string;
+}
 
 export const WOODFISH_FRIEND_LINK: OwnFriendLink = {
   name: "woodfish",
@@ -43,7 +85,8 @@ const BOT_HEADERS = {
 };
 
 const readString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-const getFriendLinkYamlPath = (appRoot: string) => path.join(appRoot, "content/source/blog/source/_data/link.yml");
+const getFriendLinkYamlPath = (appRoot: string) =>
+  path.join(appRoot, "content/source/blog/source/_data/link.yml");
 
 export function parseFriendLinkIssueBody(body: string): FriendLinkIssueData | null {
   const fields = new Map<string, string>();
@@ -59,7 +102,13 @@ export function parseFriendLinkIssueBody(body: string): FriendLinkIssueData | nu
     description: fields.get("short description") ?? "",
     contact: fields.get("your name / contact") ?? "",
   };
-  return parsed.siteName && parsed.siteUrl && parsed.friendPageUrl && parsed.description && parsed.contact ? parsed : null;
+  return parsed.siteName &&
+    parsed.siteUrl &&
+    parsed.friendPageUrl &&
+    parsed.description &&
+    parsed.contact
+    ? parsed
+    : null;
 }
 
 export function buildInitialFriendLinkComment(ownLink: OwnFriendLink) {
@@ -87,7 +136,11 @@ export function shouldReviewIssue(createdAt: string, now = new Date(), waitMs = 
 
 function normalizeHtmlForSearch(html: string) {
   return html
-    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
     .replaceAll("\\/", "/")
     .replace(/\/+("|'|\s|>|<)/g, "$1")
     .toLowerCase();
@@ -98,25 +151,41 @@ function containsOwnFriendLink(html: string, ownLink: OwnFriendLink) {
   const targets = [ownLink.link, ownLink.link.replace(/\/+$/, "")].map((s) => s.toLowerCase());
   return (
     targets.some((t) => t && normalized.includes(t)) ||
-    (normalized.includes(ownLink.name.toLowerCase()) && normalized.includes(ownLink.descr.toLowerCase()))
+    (normalized.includes(ownLink.name.toLowerCase()) &&
+      normalized.includes(ownLink.descr.toLowerCase()))
   );
 }
 
 function isUnsafeIp(hostname: string) {
-  if (hostname === "::1" || hostname === "0:0:0:0:0:0:0:1" || /^(?:fc|fd|fe80:)/.test(hostname)) return true;
+  if (hostname === "::1" || hostname === "0:0:0:0:0:0:0:1" || /^(?:fc|fd|fe80:)/.test(hostname))
+    return true;
   const parts = hostname.split(".");
   if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) return false;
   const octets = parts.map(Number);
   if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return true;
   const [a, b] = octets as [number, number, number, number];
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
 }
 
 function normalizeFetchUrl(siteUrl: string) {
   let parsed: URL;
-  try { parsed = new URL(siteUrl.trim()); } catch { return null; }
+  try {
+    parsed = new URL(siteUrl.trim());
+  } catch {
+    return null;
+  }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const host = parsed.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
   if (!host || host === "localhost" || host.endsWith(".localhost") || isUnsafeIp(host)) return null;
   if (!parsed.pathname || parsed.pathname === "/") parsed.pathname = "/";
   return parsed.toString();
@@ -139,18 +208,30 @@ async function fetchPageText(url: string) {
 }
 
 async function fetchPageStatus(url: string) {
-  const res = await fetch(url, { headers: BOT_HEADERS, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(url, {
+    headers: BOT_HEADERS,
+    redirect: "follow",
+    signal: AbortSignal.timeout(15_000),
+  });
   return res.status;
 }
 
 async function renderPageWithBrowser(url: string) {
   const executablePath = process.env.PLAYWRIGHT_BOT_EXECUTABLE_PATH?.trim();
-  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), headless: true });
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : {}),
+    headless: true,
+  });
   try {
-    const context = await browser.newContext({ serviceWorkers: "block", userAgent: BOT_HEADERS["user-agent"], viewport: { height: 900, width: 1280 } });
+    const context = await browser.newContext({
+      serviceWorkers: "block",
+      userAgent: BOT_HEADERS["user-agent"],
+      viewport: { height: 900, width: 1280 },
+    });
     const page = await context.newPage();
     const res = await page.goto(url, { timeout: 15_000, waitUntil: "domcontentloaded" });
-    if (!res || res.status() >= 400) throw new Error(`Rendered page returned an unusable response for ${url}`);
+    if (!res || res.status() >= 400)
+      throw new Error(`Rendered page returned an unusable response for ${url}`);
     await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
     await page.waitForTimeout(750);
     for (let pass = 0; pass < 6; pass += 1) {
@@ -158,14 +239,22 @@ async function renderPageWithBrowser(url: string) {
         window.scrollTo(0, document.documentElement.scrollHeight);
         for (const el of document.querySelectorAll<HTMLElement>("*")) {
           const style = window.getComputedStyle(el);
-          if (el.scrollHeight > el.clientHeight && (style.overflowY === "auto" || style.overflowY === "scroll")) el.scrollTop = el.scrollHeight;
+          if (
+            el.scrollHeight > el.clientHeight &&
+            (style.overflowY === "auto" || style.overflowY === "scroll")
+          )
+            el.scrollTop = el.scrollHeight;
         }
       });
       await page.waitForTimeout(500);
     }
     const html = await page.content();
     const norm = normalizeHtmlForSearch(html);
-    if (norm.includes("just a moment...") || norm.includes("enable javascript and cookies to continue") || norm.includes("cf-chl-")) {
+    if (
+      norm.includes("just a moment...") ||
+      norm.includes("enable javascript and cookies to continue") ||
+      norm.includes("cf-chl-")
+    ) {
       throw new Error(`Rendered page appears to be a bot challenge for ${url}`);
     }
     return html;
@@ -177,7 +266,10 @@ async function renderPageWithBrowser(url: string) {
 export async function verifyReciprocalLink(
   friendPageUrl: string,
   ownLink: OwnFriendLink,
-  options: { fetchText?: (url: string) => Promise<string>; renderPageText?: (url: string) => Promise<string> } = {},
+  options: {
+    fetchText?: (url: string) => Promise<string>;
+    renderPageText?: (url: string) => Promise<string>;
+  } = {},
 ): Promise<ReciprocalLinkCheckResult> {
   const fetchText = options.fetchText ?? fetchPageText;
   const renderPageText = options.renderPageText ?? renderPageWithBrowser;
@@ -186,11 +278,15 @@ export async function verifyReciprocalLink(
   if (!targetUrl) return { checkedUrls, found: false };
 
   try {
-    if (containsOwnFriendLink(await fetchText(targetUrl), ownLink)) return { checkedUrls, found: true, matchedUrl: targetUrl };
-  } catch { /* fall through to browser check */ }
+    if (containsOwnFriendLink(await fetchText(targetUrl), ownLink))
+      return { checkedUrls, found: true, matchedUrl: targetUrl };
+  } catch {
+    /* fall through to browser check */
+  }
 
   try {
-    if (containsOwnFriendLink(await renderPageText(targetUrl), ownLink)) return { checkedUrls, found: true, matchedUrl: targetUrl };
+    if (containsOwnFriendLink(await renderPageText(targetUrl), ownLink))
+      return { checkedUrls, found: true, matchedUrl: targetUrl };
   } catch {
     return { checkedUrls, found: false, indeterminate: true };
   }
@@ -200,14 +296,18 @@ export async function verifyReciprocalLink(
 function readFriendGroups(rawYaml: string) {
   const data = (yaml.load(rawYaml) as { links?: unknown } | undefined) ?? {};
   return Array.isArray(data.links)
-    ? data.links.map((g) => (typeof g === "object" && g !== null ? (g as Record<string, unknown>) : {})).filter((g) => Array.isArray(g.link_list))
+    ? data.links
+        .map((g) => (typeof g === "object" && g !== null ? (g as Record<string, unknown>) : {}))
+        .filter((g) => Array.isArray(g.link_list))
     : [];
 }
 
 function readFriendLinksFromYaml(rawYaml: string) {
   return readFriendGroups(rawYaml).flatMap((group) =>
     (group.link_list as unknown[])
-      .map((item) => (typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {}))
+      .map((item) =>
+        typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {},
+      )
       .map((item) => ({ name: readString(item.name), link: readString(item.link) }))
       .filter((item) => item.name && item.link),
   );
@@ -216,16 +316,34 @@ function readFriendLinksFromYaml(rawYaml: string) {
 export function mergeFriendLinkIntoYaml(rawYaml: string, friend: FriendLinkIssueData) {
   const existing = readFriendLinksFromYaml(rawYaml);
   const normUrl = normalizeComparableUrl(friend.siteUrl);
-  if (existing.some((item) => normalizeComparableUrl(item.link) === normUrl || item.name.trim().toLowerCase() === friend.siteName.trim().toLowerCase())) {
+  if (
+    existing.some(
+      (item) =>
+        normalizeComparableUrl(item.link) === normUrl ||
+        item.name.trim().toLowerCase() === friend.siteName.trim().toLowerCase(),
+    )
+  ) {
     return { changed: false, content: rawYaml };
   }
-  const lines = [`      - name: ${JSON.stringify(friend.siteName.trim())}`, `        link: ${JSON.stringify(friend.siteUrl.trim())}`];
-  if (friend.avatarUrl.trim()) lines.push(`        avatar: ${JSON.stringify(friend.avatarUrl.trim())}`);
+  const lines = [
+    `      - name: ${JSON.stringify(friend.siteName.trim())}`,
+    `        link: ${JSON.stringify(friend.siteUrl.trim())}`,
+  ];
+  if (friend.avatarUrl.trim())
+    lines.push(`        avatar: ${JSON.stringify(friend.avatarUrl.trim())}`);
   lines.push(`        descr: ${JSON.stringify(friend.description.trim())}`);
-  return { changed: true, content: `${rawYaml}${rawYaml.endsWith("\n") ? "" : "\n"}${lines.join("\n")}\n` };
+  return {
+    changed: true,
+    content: `${rawYaml}${rawYaml.endsWith("\n") ? "" : "\n"}${lines.join("\n")}\n`,
+  };
 }
 
-export async function buildFriendLinksFromYaml(options: { appRoot: string; linkPath: string; publicRoot: string; siteBasePath?: string }) {
+export async function buildFriendLinksFromYaml(options: {
+  appRoot: string;
+  linkPath: string;
+  publicRoot: string;
+  siteBasePath?: string;
+}) {
   const raw = await readFile(options.linkPath, "utf8");
   const offlineLinks = await readFriendLinkStatus(getFriendLinkStatusPath(options.linkPath));
   const result: FriendLinkData[] = [];
@@ -233,19 +351,20 @@ export async function buildFriendLinksFromYaml(options: { appRoot: string; linkP
   for (const group of readFriendGroups(raw)) {
     const className = readString(group.class_name);
     for (const item of group.link_list as unknown[]) {
-      const record = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+      const record =
+        typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
       const name = readString(record.name);
       const link = readString(record.link);
       if (!name || !link) continue;
       const rawAvatar = readString(record.avatar);
       const avatar = rawAvatar
-        ? (await resolveAssetReference(rawAvatar, {
+        ? ((await resolveAssetReference(rawAvatar, {
             sourceFilePath: options.linkPath,
             publicDir: options.publicRoot,
             siteBasePath: options.siteBasePath,
             sourceProjectRoot: options.appRoot,
             reuseGeneratedAssets: true,
-          })) ?? toSitePublicUrl(rawAvatar, options.siteBasePath)
+          })) ?? toSitePublicUrl(rawAvatar, options.siteBasePath))
         : "";
       const descr = readString(record.descr);
       result.push({
@@ -265,7 +384,11 @@ export async function syncFriendLinksJson(options: BlogPathOverrides = {}) {
   const paths = resolveBlogPaths(options);
   const linkPath = getFriendLinkYamlPath(paths.appRoot);
   const generatedPath = path.join(paths.generatedRoot, "friends.json");
-  const friendLinks = await buildFriendLinksFromYaml({ appRoot: paths.appRoot, linkPath, publicRoot: paths.publicRoot });
+  const friendLinks = await buildFriendLinksFromYaml({
+    appRoot: paths.appRoot,
+    linkPath,
+    publicRoot: paths.publicRoot,
+  });
   await writeFile(generatedPath, `${JSON.stringify(friendLinks, null, 2)}\n`, "utf8");
   return { friendLinks, generatedPath, linkPath };
 }
@@ -295,10 +418,15 @@ export async function checkFriendLinkAvailability(
 
 export async function collectOfflineFriendLinks(
   links: Array<Pick<FriendLinkData, "link">>,
-  options: { checkLink?: (url: string) => Promise<FriendLinkAvailabilityResult>; excludeLinks?: string[] } = {},
+  options: {
+    checkLink?: (url: string) => Promise<FriendLinkAvailabilityResult>;
+    excludeLinks?: string[];
+  } = {},
 ) {
   const checkLink = options.checkLink ?? checkFriendLinkAvailability;
-  const excluded = new Set((options.excludeLinks ?? []).map(normalizeFriendLinkUrl).filter(Boolean));
+  const excluded = new Set(
+    (options.excludeLinks ?? []).map(normalizeFriendLinkUrl).filter(Boolean),
+  );
   const offline = new Set<string>();
   for (const friend of links) {
     const norm = normalizeFriendLinkUrl(friend.link);
@@ -309,21 +437,40 @@ export async function collectOfflineFriendLinks(
 }
 
 class GitHubClient {
-  constructor(private readonly token: string, private readonly owner: string, private readonly repo: string) {}
+  constructor(
+    private readonly token: string,
+    private readonly owner: string,
+    private readonly repo: string,
+  ) {}
   async listOpenFriendIssues() {
-    const issues = await this.request<GitHubIssue[]>(`/repos/${this.owner}/${this.repo}/issues?state=open&per_page=100`);
-    return issues.filter((issue) => !issue.pull_request && issue.title.startsWith(FRIEND_LINK_TITLE_PREFIX));
+    const issues = await this.request<GitHubIssue[]>(
+      `/repos/${this.owner}/${this.repo}/issues?state=open&per_page=100`,
+    );
+    return issues.filter(
+      (issue) => !issue.pull_request && issue.title.startsWith(FRIEND_LINK_TITLE_PREFIX),
+    );
   }
   listComments(issueNumber: number) {
-    return this.request<{ body?: string | null }[]>(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}/comments?per_page=100`);
+    return this.request<{ body?: string | null }[]>(
+      `/repos/${this.owner}/${this.repo}/issues/${issueNumber}/comments?per_page=100`,
+    );
   }
   addComment(issueNumber: number, body: string) {
-    return this.request(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}/comments`, { body: { body }, method: "POST" });
+    return this.request(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}/comments`, {
+      body: { body },
+      method: "POST",
+    });
   }
   closeIssue(issueNumber: number, stateReason: "completed" | "not_planned") {
-    return this.request(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}`, { body: { state: "closed", state_reason: stateReason }, method: "PATCH" });
+    return this.request(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}`, {
+      body: { state: "closed", state_reason: stateReason },
+      method: "PATCH",
+    });
   }
-  private async request<T = unknown>(apiPath: string, options: { body?: unknown; method?: string } = {}): Promise<T> {
+  private async request<T = unknown>(
+    apiPath: string,
+    options: { body?: unknown; method?: string } = {},
+  ): Promise<T> {
     const res = await fetch(`https://api.github.com${apiPath}`, {
       body: options.body ? JSON.stringify(options.body) : undefined,
       headers: {
@@ -341,7 +488,8 @@ class GitHubClient {
 }
 
 async function git(cwd: string, args: string[]) {
-  return (await execFileAsync("git", args, { cwd, encoding: "utf8", maxBuffer: 1024 * 1024 * 10 })).stdout;
+  return (await execFileAsync("git", args, { cwd, encoding: "utf8", maxBuffer: 1024 * 1024 * 10 }))
+    .stdout;
 }
 
 async function commitAndPush(repoRoot: string, pathsToAdd: string[], message: string) {
@@ -358,7 +506,9 @@ async function readOwnFriendLink(): Promise<OwnFriendLink> {
     const rawYaml = await readFile(getFriendLinkYamlPath(resolveBlogPaths().appRoot), "utf8");
     const own = readFriendGroups(rawYaml)
       .flatMap((g) => g.link_list as unknown[])
-      .map((item) => (typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {}))
+      .map((item) =>
+        typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {},
+      )
       .find((item) => readString(item.name).toLowerCase() === WOODFISH_FRIEND_LINK.name);
     if (own) {
       return {
@@ -368,7 +518,9 @@ async function readOwnFriendLink(): Promise<OwnFriendLink> {
         descr: readString(own.descr) || WOODFISH_FRIEND_LINK.descr,
       };
     }
-  } catch { /* fallback */ }
+  } catch {
+    /* fallback */
+  }
   return WOODFISH_FRIEND_LINK;
 }
 
@@ -384,7 +536,10 @@ function createGitHubClient() {
 async function reviewIssue(issue: GitHubIssue, github: GitHubClient) {
   const parsed = parseFriendLinkIssueBody(issue.body ?? "");
   if (!parsed) {
-    await github.addComment(issue.number, `${MARKERS.rejected}\n到检验时间啦，但这个 issue 里的友链信息不完整，暂时无法自动处理。本 issue 先关闭，可以补齐信息后重新提交。`);
+    await github.addComment(
+      issue.number,
+      `${MARKERS.rejected}\n到检验时间啦，但这个 issue 里的友链信息不完整，暂时无法自动处理。本 issue 先关闭，可以补齐信息后重新提交。`,
+    );
     await github.closeIssue(issue.number, "not_planned");
     return;
   }
@@ -392,27 +547,33 @@ async function reviewIssue(issue: GitHubIssue, github: GitHubClient) {
   if (reciprocal.indeterminate) {
     const comments = await github.listComments(issue.number);
     if (!comments.some((c) => c.body?.includes(MARKERS.retry))) {
-      await github.addComment(issue.number, [
-        MARKERS.retry,
-        "本轮友链检测暂时无法完成，站点可能暂时不可访问或触发了访问保护。",
-        "这个 issue 不会因为这次异常被关闭，机器人会在下一轮自动重试。",
-        "",
-        `检查地址：${reciprocal.checkedUrls.join(", ") || "未解析出有效地址"}`,
-      ].join("\n\n"));
+      await github.addComment(
+        issue.number,
+        [
+          MARKERS.retry,
+          "本轮友链检测暂时无法完成，站点可能暂时不可访问或触发了访问保护。",
+          "这个 issue 不会因为这次异常被关闭，机器人会在下一轮自动重试。",
+          "",
+          `检查地址：${reciprocal.checkedUrls.join(", ") || "未解析出有效地址"}`,
+        ].join("\n\n"),
+      );
     }
     return;
   }
   if (!reciprocal.found) {
-    await github.addComment(issue.number, [
-      MARKERS.rejected,
-      "到检验时间啦，但暂时没有在你的站点检测到 woodfish 的友链。",
-      "",
-      `我检查过你填写的友链页链接：${reciprocal.checkedUrls.join(", ") || parsed.friendPageUrl}`,
-      "",
-      "如果你的友链依赖客户端渲染或滚动懒加载，本机器人会先抓取 HTML，再尝试用浏览器加载并滚动页面；仍检测不到时再视为没有反链。",
-      "",
-      "本 issue 先关闭；加好反链后欢迎重新提交。",
-    ].join("\n"));
+    await github.addComment(
+      issue.number,
+      [
+        MARKERS.rejected,
+        "到检验时间啦，但暂时没有在你的站点检测到 woodfish 的友链。",
+        "",
+        `我检查过你填写的友链页链接：${reciprocal.checkedUrls.join(", ") || parsed.friendPageUrl}`,
+        "",
+        "如果你的友链依赖客户端渲染或滚动懒加载，本机器人会先抓取 HTML，再尝试用浏览器加载并滚动页面；仍检测不到时再视为没有反链。",
+        "",
+        "本 issue 先关闭；加好反链后欢迎重新提交。",
+      ].join("\n"),
+    );
     await github.closeIssue(issue.number, "not_planned");
     return;
   }
@@ -426,14 +587,21 @@ async function reviewIssue(issue: GitHubIssue, github: GitHubClient) {
   }
   const commitSha = await commitAndPush(
     paths.repoRoot,
-    ["apps/blog/content/source/blog/source/_data/link.yml", "apps/blog/src/generated/friends.json", "apps/blog/public/remote-assets"],
+    [
+      "apps/blog/content/source/blog/source/_data/link.yml",
+      "apps/blog/src/generated/friends.json",
+      "apps/blog/public/remote-assets",
+    ],
     `feat(blog): add friend link ${parsed.siteName} (#${issue.number})`,
   );
-  await github.addComment(issue.number, [
-    MARKERS.accepted,
-    "检测到你已经加入 woodfish 友链，申请已自动通过。",
-    commitSha ? `已提交到 main：${commitSha}` : "友链数据之前已经存在，这次没有产生新的提交。",
-  ].join("\n\n"));
+  await github.addComment(
+    issue.number,
+    [
+      MARKERS.accepted,
+      "检测到你已经加入 woodfish 友链，申请已自动通过。",
+      commitSha ? `已提交到 main：${commitSha}` : "友链数据之前已经存在，这次没有产生新的提交。",
+    ].join("\n\n"),
+  );
   await github.closeIssue(issue.number, "completed");
 }
 
@@ -451,7 +619,11 @@ async function auditExistingFriendLinks() {
     checkLink: async (url) => {
       const result = await checkFriendLinkAvailability(url);
       const name = byLink.get(normalizeFriendLinkUrl(url)) ?? url;
-      console.log(result.available ? `Friend link available: ${name}` : `Friend link unavailable: ${name} (${result.error ?? "unknown error"})`);
+      console.log(
+        result.available
+          ? `Friend link available: ${name}`
+          : `Friend link unavailable: ${name} (${result.error ?? "unknown error"})`,
+      );
       return result;
     },
   });
@@ -464,21 +636,32 @@ async function auditExistingFriendLinks() {
   await syncFriendLinksJson({ repoRoot: paths.repoRoot });
   const sha = await commitAndPush(
     paths.repoRoot,
-    ["apps/blog/content/source/blog/source/_data/friend-link-status.json", "apps/blog/src/generated/friends.json", "apps/blog/public/remote-assets"],
+    [
+      "apps/blog/content/source/blog/source/_data/friend-link-status.json",
+      "apps/blog/src/generated/friends.json",
+      "apps/blog/public/remote-assets",
+    ],
     "chore(blog): refresh friend link availability",
   );
-  console.log(`Updated friend link availability: ${offline.length} offline${sha ? ` (${sha})` : ""}.`);
+  console.log(
+    `Updated friend link availability: ${offline.length} offline${sha ? ` (${sha})` : ""}.`,
+  );
 }
 
 export async function runFriendLinkBotCli(argv: string[]) {
   const [mode] = argv;
   if (mode === "opened") {
     const eventPath = process.env.GITHUB_EVENT_PATH;
-    const issue = eventPath ? ((JSON.parse(await readFile(eventPath, "utf8")) as { issue?: GitHubIssue }).issue ?? null) : null;
+    const issue = eventPath
+      ? ((JSON.parse(await readFile(eventPath, "utf8")) as { issue?: GitHubIssue }).issue ?? null)
+      : null;
     if (!issue || !issue.title.startsWith(FRIEND_LINK_TITLE_PREFIX)) return 0;
     const github = createGitHubClient();
     if (!(await github.listComments(issue.number)).some((c) => c.body?.includes(MARKERS.initial))) {
-      await github.addComment(issue.number, buildInitialFriendLinkComment(await readOwnFriendLink()));
+      await github.addComment(
+        issue.number,
+        buildInitialFriendLinkComment(await readOwnFriendLink()),
+      );
     }
     return 0;
   }
@@ -500,5 +683,8 @@ const invokedFile = process.argv[1] ? path.resolve(process.argv[1]) : "";
 if (invokedFile && path.resolve(currentFile) === invokedFile) {
   runFriendLinkBotCli(process.argv.slice(2))
     .then((code) => process.exit(code))
-    .catch((error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exit(1); });
+    .catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : error);
+      process.exit(1);
+    });
 }

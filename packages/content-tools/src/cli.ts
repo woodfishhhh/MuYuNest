@@ -61,11 +61,14 @@ async function runGenerate(args: string[]) {
     ...paths,
     reuseGeneratedAssets: rest.includes("--reuse-assets"),
     noCache: rest.includes("--no-cache"),
-    siteBasePath: getFlagValue(rest, "--site-base-path", "--base-path") || process.env.CONTENT_BASE_PATH,
+    siteBasePath:
+      getFlagValue(rest, "--site-base-path", "--base-path") || process.env.CONTENT_BASE_PATH,
   });
   console.log(`Generated ${result.postCount} posts into ${result.generatedRoot}`);
   console.log(`public root: ${appPaths.publicRoot}`);
-  console.log(`Rendering warnings: ${result.renderWarningCount}; report: ${result.renderDiagnosticsPath}`);
+  console.log(
+    `Rendering warnings: ${result.renderWarningCount}; report: ${result.renderDiagnosticsPath}`,
+  );
   return 0;
 }
 
@@ -83,10 +86,14 @@ async function runVerifyDist(args: string[]) {
   const { paths, rest } = parsePathFlags(args);
   const appPaths = resolveBlogPaths(paths);
   const distDirRaw = getFlagValue(rest, "--dist-dir", "--output-root");
-  const distDir = distDirRaw ? resolveFromRepo(paths.repoRoot, distDirRaw) : path.join(appPaths.appRoot, "dist");
+  const distDir = distDirRaw
+    ? resolveFromRepo(paths.repoRoot, distDirRaw)
+    : path.join(appPaths.appRoot, "dist");
   const basePath = getFlagValue(rest, "--base-path") || process.env.VITE_BASE_PATH || "/";
   const result = await verifyDist(distDir, basePath);
-  console.log(`dist ok: base=${result.basePath}, assets=${result.assetRefs.length}, manifest=${result.manifestRefs[0]}`);
+  console.log(
+    `dist ok: base=${result.basePath}, assets=${result.assetRefs.length}, manifest=${result.manifestRefs[0]}`,
+  );
   return 0;
 }
 
@@ -95,14 +102,18 @@ async function runImageReport(args: string[]) {
   const rawFormat = getFlagValue(rest, "--format", "-f");
   const format = rawFormat === "json" || rawFormat === "csv" ? rawFormat : "markdown";
   const contentRootRaw = getFlagValue(rest, "--content-root");
-  const contentRoot = contentRootRaw ? resolveFromRepo(paths.repoRoot, contentRootRaw) : resolveBlogPaths(paths).contentRoot;
+  const contentRoot = contentRootRaw
+    ? resolveFromRepo(paths.repoRoot, contentRootRaw)
+    : resolveBlogPaths(paths).contentRoot;
   const outputPath = getFlagValue(rest, "--output", "-o");
 
   const findings = await scanImageUrls(contentRoot);
   const output =
-    format === "json" ? JSON.stringify({ summary: summarizeFindings(findings), findings }, null, 2)
-    : format === "csv" ? toCsvReport(findings)
-    : toMarkdownReport(findings);
+    format === "json"
+      ? JSON.stringify({ summary: summarizeFindings(findings), findings }, null, 2)
+      : format === "csv"
+        ? toCsvReport(findings)
+        : toMarkdownReport(findings);
 
   if (outputPath) {
     const finalPath = resolveFromRepo(paths.repoRoot, outputPath);
@@ -121,10 +132,15 @@ async function runMigrateImages(args: string[]) {
   const contentRootRaw = getFlagValue(rest, "--content-root");
   const mode: "dry-run" | "write" = rest.includes("--write") ? "write" : "dry-run";
   const result = await migrateImages({
-    contentRoot: contentRootRaw ? resolveFromRepo(paths.repoRoot, contentRootRaw) : appPaths.contentRoot,
+    contentRoot: contentRootRaw
+      ? resolveFromRepo(paths.repoRoot, contentRootRaw)
+      : appPaths.contentRoot,
     endpoint: (getFlagValue(rest, "--endpoint") || process.env.MUYU_ENDPOINT || "").trim(),
     includeExternal: rest.includes("--include-external"),
-    manifestPath: resolveFromRepo(paths.repoRoot, getFlagValue(rest, "--manifest") || "docs/muyu-image-migration-manifest.json"),
+    manifestPath: resolveFromRepo(
+      paths.repoRoot,
+      getFlagValue(rest, "--manifest") || "docs/muyu-image-migration-manifest.json",
+    ),
     mode,
     source: (getFlagValue(rest, "--source") || "migration").trim() || "migration",
     token: (getFlagValue(rest, "--token") || process.env.MUYU_TOKEN || "").trim(),

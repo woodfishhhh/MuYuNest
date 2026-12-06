@@ -50,8 +50,17 @@ const MD_OPTIONS = { html: true, linkify: true, breaks: false, typographer: fals
 const MATHJAX_OPTIONS = {
   tex: {
     packages: [
-      "base", "ams", "newcommand", "boldsymbol", "mathtools", "cases",
-      "cancel", "color", "unicode", "extpfeil", "textmacros",
+      "base",
+      "ams",
+      "newcommand",
+      "boldsymbol",
+      "mathtools",
+      "cases",
+      "cancel",
+      "color",
+      "unicode",
+      "extpfeil",
+      "textmacros",
     ],
     maxMacros: 1000,
     maxBuffer: 20 * 1024,
@@ -62,7 +71,11 @@ const MATHJAX_OPTIONS = {
   svg: { fontCache: "none" },
 };
 const HTML_ESCAPE_MAP: Record<string, string> = {
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
 };
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char]!);
 const CUSTOM_TEX_MACRO_RE = /\\(?:re)?newcommand\b|\\def\b/;
@@ -90,7 +103,11 @@ const legacyMd = applyPlugin(new MarkdownIt(MD_OPTIONS), markdownItAnchor, {
       .join(""),
   slugify: (text: string) =>
     activeLegacySlugger.slug(
-      text.replace(/<[^>]+>/g, "").replace(/[&+]/g, " ").replace(/\s+/g, " ").trim(),
+      text
+        .replace(/<[^>]+>/g, "")
+        .replace(/[&+]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
     ),
 });
 

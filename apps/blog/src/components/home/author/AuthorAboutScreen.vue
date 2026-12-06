@@ -23,11 +23,17 @@ const universityProgressLabel = computed(() => `${universityProgress.value.toFix
 
 const hour = new Date().getHours();
 const greeting =
-  hour < 6 ? "夜深了 🌙，注意休息" :
-  hour < 12 ? "早上好 ☀️，元气满满" :
-  hour < 14 ? "中午好 ☀️，记得午休" :
-  hour < 18 ? "下午好 ☕，喝杯咖啡" :
-  hour < 22 ? "晚上好 🌆，放松一下" : "夜深了 🌙，早点休息";
+  hour < 6
+    ? "夜深了 🌙，注意休息"
+    : hour < 12
+      ? "早上好 ☀️，元气满满"
+      : hour < 14
+        ? "中午好 ☀️，记得午休"
+        : hour < 18
+          ? "下午好 ☕，喝杯咖啡"
+          : hour < 22
+            ? "晚上好 🌆，放松一下"
+            : "夜深了 🌙，早点休息";
 </script>
 
 <template>
@@ -43,7 +49,12 @@ const greeting =
             </div>
 
             <dl class="author-about__grid">
-              <div v-for="item in identityItems" :key="item.label" class="author-about__item" data-author-reveal>
+              <div
+                v-for="item in identityItems"
+                :key="item.label"
+                class="author-about__item"
+                data-author-reveal
+              >
                 <dt>{{ item.label }}</dt>
                 <dd>{{ item.value }}</dd>
               </div>
@@ -80,9 +91,15 @@ const greeting =
 </template>
 
 <style scoped>
-.author-screen__panel--about { justify-content: center; }
-.author-about__layout { display: block; }
-.author-about__identity { min-width: 0; }
+.author-screen__panel--about {
+  justify-content: center;
+}
+.author-about__layout {
+  display: block;
+}
+.author-about__identity {
+  min-width: 0;
+}
 
 .author-about__progress-kicker {
   margin: 0 0 0.7rem;
@@ -92,7 +109,13 @@ const greeting =
   color: var(--stage-hint);
 }
 
-.author-about__greeting { margin: 0; font-size: 2.8rem; line-height: 1.1; font-weight: 700; color: var(--stage-fg); }
+.author-about__greeting {
+  margin: 0;
+  font-size: 2.8rem;
+  line-height: 1.1;
+  font-weight: 700;
+  color: var(--stage-fg);
+}
 
 .author-about__grid {
   display: grid;
@@ -101,14 +124,42 @@ const greeting =
   margin: 2rem 0 0;
 }
 
-.author-about__item { padding-top: 1rem; border-top: 1px solid var(--border-subtle); }
-.author-about__item dt { font-size: 0.72rem; letter-spacing: 0.2em; color: var(--stage-hint); }
-.author-about__item dd { margin: 0.68rem 0 0; font-size: 1.55rem; line-height: 1.24; color: var(--stage-fg); }
+.author-about__item {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.author-about__item dt {
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  color: var(--stage-hint);
+}
+.author-about__item dd {
+  margin: 0.68rem 0 0;
+  font-size: 1.55rem;
+  line-height: 1.24;
+  color: var(--stage-fg);
+}
 
-.author-about__progress { margin-top: 2rem; border-top: 1px solid var(--border-subtle); padding-top: 1.25rem; }
-.author-about__progress-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
-.author-about__progress-copy { margin: 0; color: var(--stage-hint-strong); }
-.author-about__progress-head strong { font-size: 2rem; line-height: 1; color: var(--stage-fg); }
+.author-about__progress {
+  margin-top: 2rem;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1.25rem;
+}
+.author-about__progress-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.author-about__progress-copy {
+  margin: 0;
+  color: var(--stage-hint-strong);
+}
+.author-about__progress-head strong {
+  font-size: 2rem;
+  line-height: 1;
+  color: var(--stage-fg);
+}
 
 .author-about__progress-track {
   overflow: hidden;
@@ -133,12 +184,30 @@ const greeting =
 }
 
 @media (max-width: 767px) {
-  .author-screen__panel--about { overflow-y: auto; max-height: 100%; }
-  .author-about__greeting { font-size: 1.7rem; }
-  .author-about__grid { gap: 0.6rem 0.8rem; margin-top: 1rem; }
-  .author-about__item { padding-top: 0.6rem; }
-  .author-about__item dd { font-size: 1.1rem; margin-top: 0.4rem; }
-  .author-about__progress { margin-top: 1.2rem; padding-top: 0.8rem; }
-  .author-about__progress-head strong { font-size: 1.4rem; }
+  .author-screen__panel--about {
+    overflow-y: auto;
+    max-height: 100%;
+  }
+  .author-about__greeting {
+    font-size: 1.7rem;
+  }
+  .author-about__grid {
+    gap: 0.6rem 0.8rem;
+    margin-top: 1rem;
+  }
+  .author-about__item {
+    padding-top: 0.6rem;
+  }
+  .author-about__item dd {
+    font-size: 1.1rem;
+    margin-top: 0.4rem;
+  }
+  .author-about__progress {
+    margin-top: 1.2rem;
+    padding-top: 0.8rem;
+  }
+  .author-about__progress-head strong {
+    font-size: 1.4rem;
+  }
 }
 </style>

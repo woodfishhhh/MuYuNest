@@ -24,10 +24,17 @@ export function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-export function buildSiteAbsoluteUrl(routePath: string, options: Pick<SeoArtifactOptions, "siteOrigin" | "siteBasePath"> = {}): string {
-  const origin = (options.siteOrigin ?? DEFAULT_SITE_ORIGIN).trim().replace(/\/+$/, "") || DEFAULT_SITE_ORIGIN;
+export function buildSiteAbsoluteUrl(
+  routePath: string,
+  options: Pick<SeoArtifactOptions, "siteOrigin" | "siteBasePath"> = {},
+): string {
+  const origin =
+    (options.siteOrigin ?? DEFAULT_SITE_ORIGIN).trim().replace(/\/+$/, "") || DEFAULT_SITE_ORIGIN;
   const rawBase = (options.siteBasePath ?? "/").trim();
-  const basePath = !rawBase || rawBase === "/" ? "/" : `${rawBase.startsWith("/") ? "" : "/"}${rawBase}${rawBase.endsWith("/") ? "" : "/"}`;
+  const basePath =
+    !rawBase || rawBase === "/"
+      ? "/"
+      : `${rawBase.startsWith("/") ? "" : "/"}${rawBase}${rawBase.endsWith("/") ? "" : "/"}`;
   const cleanRoute = routePath.replace(/^\/+/, "");
   return `${origin}${basePath}${cleanRoute}`;
 }
@@ -47,28 +54,49 @@ function findLatestPostDate(postIndex: readonly GeneratedPostIndexEntry[]): Date
   return latest;
 }
 
-export function buildRobotsTxt(options: Pick<SeoArtifactOptions, "siteOrigin" | "siteBasePath"> = {}): string {
+export function buildRobotsTxt(
+  options: Pick<SeoArtifactOptions, "siteOrigin" | "siteBasePath"> = {},
+): string {
   return `User-agent: *\nAllow: /\nDisallow: /analytics/\nDisallow: /api/\n\nSitemap: ${buildSiteAbsoluteUrl("sitemap.xml", options)}\n`;
 }
 
-export function buildSitemapXml(postIndex: readonly GeneratedPostIndexEntry[], options: Pick<SeoArtifactOptions, "siteOrigin" | "siteBasePath"> = {}): string {
+export function buildSitemapXml(
+  postIndex: readonly GeneratedPostIndexEntry[],
+  options: Pick<SeoArtifactOptions, "siteOrigin" | "siteBasePath"> = {},
+): string {
   const latestLastMod = findLatestPostDate(postIndex)?.toISOString().slice(0, 10) ?? null;
   const urlBlock = (routePath: string, lastMod: string | null) =>
     `  <url>\n    <loc>${escapeXml(buildSiteAbsoluteUrl(routePath, options))}</loc>${lastMod ? `\n    <lastmod>${lastMod}</lastmod>` : ""}\n  </url>`;
 
   const entries = [
-    ...STATIC_SITEMAP_PATHS.map((p) => urlBlock(p, p === "/" || p === "/blog" ? latestLastMod : null)),
-    ...postIndex.map((post) => urlBlock(`posts/${encodeURIComponent(post.canonicalSlug)}`, parseIsoDate(post.publishedAt)?.toISOString().slice(0, 10) ?? null)),
+    ...STATIC_SITEMAP_PATHS.map((p) =>
+      urlBlock(p, p === "/" || p === "/blog" ? latestLastMod : null),
+    ),
+    ...postIndex.map((post) =>
+      urlBlock(
+        `posts/${encodeURIComponent(post.canonicalSlug)}`,
+        parseIsoDate(post.publishedAt)?.toISOString().slice(0, 10) ?? null,
+      ),
+    ),
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
 }
 
-export function buildRssXml(postIndex: readonly GeneratedPostIndexEntry[], options: SeoArtifactOptions = {}): string {
+export function buildRssXml(
+  postIndex: readonly GeneratedPostIndexEntry[],
+  options: SeoArtifactOptions = {},
+): string {
   const latestDate = findLatestPostDate(postIndex);
   const items = postIndex.map((post) => {
-    const postUrl = escapeXml(buildSiteAbsoluteUrl(`posts/${encodeURIComponent(post.canonicalSlug)}`, options));
+    const postUrl = escapeXml(
+      buildSiteAbsoluteUrl(`posts/${encodeURIComponent(post.canonicalSlug)}`, options),
+    );
     const parsedDate = parseIsoDate(post.publishedAt);
-    const categories = post.categories.map((c) => c.trim()).filter(Boolean).map((c) => `      <category>${escapeXml(c)}</category>`).join("\n");
+    const categories = post.categories
+      .map((c) => c.trim())
+      .filter(Boolean)
+      .map((c) => `      <category>${escapeXml(c)}</category>`)
+      .join("\n");
     return [
       "    <item>",
       `      <title>${escapeXml(post.title)}</title>`,

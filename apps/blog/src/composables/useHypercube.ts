@@ -1,10 +1,17 @@
 import * as THREE from "three";
 
-export interface HypercubeData { vertices: number[][]; edges: number[]; }
+export interface HypercubeData {
+  vertices: number[][];
+  edges: number[];
+}
 
 const CUBE_FACE_QUADS = [
-  [0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4],
-  [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5],
+  [0, 1, 3, 2],
+  [4, 5, 7, 6],
+  [0, 1, 5, 4],
+  [2, 3, 7, 6],
+  [0, 2, 6, 4],
+  [1, 3, 7, 5],
 ] as const;
 
 export interface Hypercube {
@@ -74,7 +81,9 @@ export function useHypercube(circleTexture: THREE.CanvasTexture): Hypercube {
   group.add(hitMesh);
 
   const positions = new Float32Array(basePositions);
-  const positionAttribute = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
+  const positionAttribute = new THREE.BufferAttribute(positions, 3).setUsage(
+    THREE.DynamicDrawUsage,
+  );
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", positionAttribute);
   geometry.setIndex(edges);
@@ -89,15 +98,24 @@ export function useHypercube(circleTexture: THREE.CanvasTexture): Hypercube {
   group.add(line);
 
   const pointsMaterial = new THREE.PointsMaterial({
-    color: 0xffffff, size: 0.15, sizeAttenuation: true,
-    transparent: true, depthWrite: false, map: circleTexture, alphaTest: 0.1,
+    color: 0xffffff,
+    size: 0.15,
+    sizeAttenuation: true,
+    transparent: true,
+    depthWrite: false,
+    map: circleTexture,
+    alphaTest: 0.1,
   });
   const points = new THREE.Points(geometry, pointsMaterial);
   points.renderOrder = 45;
   group.add(points);
 
   const occluderMaterial = new THREE.MeshBasicMaterial({
-    colorWrite: false, depthTest: true, depthWrite: true, side: THREE.DoubleSide, transparent: true,
+    colorWrite: false,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    transparent: true,
   });
   const occluder = new THREE.Mesh(occluderGeometry, occluderMaterial);
   occluder.name = "hypercube-depth-occluder";
@@ -119,8 +137,10 @@ export function useHypercube(circleTexture: THREE.CanvasTexture): Hypercube {
     betaRot += delta * HYPERCUBE_PROJECTION_ROTATION_SPEED.beta * motion;
     if (!projectionDirty && (delta === 0 || dockProgress === 1)) return;
     projectionDirty = false;
-    const cosA = Math.cos(alphaRot), sinA = Math.sin(alphaRot);
-    const cosB = Math.cos(betaRot), sinB = Math.sin(betaRot);
+    const cosA = Math.cos(alphaRot),
+      sinA = Math.sin(alphaRot);
+    const cosB = Math.cos(betaRot),
+      sinB = Math.sin(betaRot);
 
     for (let i = 0; i < 16; i++) {
       const [x, y, z, w] = vertices[i]!;
@@ -131,24 +151,64 @@ export function useHypercube(circleTexture: THREE.CanvasTexture): Hypercube {
       const scale = 4 / (2.5 - w2);
       const o = i * 3;
       const jitter = Math.sin(jitterTime * 8 + i * 1.7) * 0.024 * intensity;
-      positions[o] = THREE.MathUtils.lerp(THREE.MathUtils.lerp(x1 * scale, basePositions[o]! + jitter, intensity), basePositions[o]!, dockProgress);
-      positions[o + 1] = THREE.MathUtils.lerp(THREE.MathUtils.lerp(y! * scale, basePositions[o + 1]! - jitter, intensity), basePositions[o + 1]!, dockProgress);
-      positions[o + 2] = THREE.MathUtils.lerp(THREE.MathUtils.lerp(z1 * scale, basePositions[o + 2]! + jitter, intensity), basePositions[o + 2]!, dockProgress);
+      positions[o] = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(x1 * scale, basePositions[o]! + jitter, intensity),
+        basePositions[o]!,
+        dockProgress,
+      );
+      positions[o + 1] = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(y! * scale, basePositions[o + 1]! - jitter, intensity),
+        basePositions[o + 1]!,
+        dockProgress,
+      );
+      positions[o + 2] = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(z1 * scale, basePositions[o + 2]! + jitter, intensity),
+        basePositions[o + 2]!,
+        dockProgress,
+      );
     }
     positionAttribute.needsUpdate = true;
   }
 
   return {
-    group, line, points, hitMesh, occluder, update,
-    lerpColor(target, factor) { lineMaterial.color.lerp(target, factor); pointsMaterial.color.lerp(target, factor); },
+    group,
+    line,
+    points,
+    hitMesh,
+    occluder,
+    update,
+    lerpColor(target, factor) {
+      lineMaterial.color.lerp(target, factor);
+      pointsMaterial.color.lerp(target, factor);
+    },
     setOpacity(alpha) {
       const next = THREE.MathUtils.clamp(alpha, 0, 1);
       lineMaterial.transparent = next < 1;
       lineMaterial.opacity = pointsMaterial.opacity = next;
     },
-    setPointScale(scale) { pointsMaterial.size = Math.max(0.018, 0.15 * scale); },
-    setDockProgress(progress) { const n = THREE.MathUtils.clamp(progress, 0, 1); projectionDirty ||= n !== dockProgress; dockProgress = n; },
-    setInteractionIntensity(value) { const n = THREE.MathUtils.clamp(value, 0, 1); projectionDirty ||= n !== interactionIntensity; interactionIntensity = n; },
-    dispose() { [hitGeom, hitMat, occluderGeometry, occluderMaterial, geometry, lineMaterial, pointsMaterial].forEach((r) => r.dispose()); },
+    setPointScale(scale) {
+      pointsMaterial.size = Math.max(0.018, 0.15 * scale);
+    },
+    setDockProgress(progress) {
+      const n = THREE.MathUtils.clamp(progress, 0, 1);
+      projectionDirty ||= n !== dockProgress;
+      dockProgress = n;
+    },
+    setInteractionIntensity(value) {
+      const n = THREE.MathUtils.clamp(value, 0, 1);
+      projectionDirty ||= n !== interactionIntensity;
+      interactionIntensity = n;
+    },
+    dispose() {
+      [
+        hitGeom,
+        hitMat,
+        occluderGeometry,
+        occluderMaterial,
+        geometry,
+        lineMaterial,
+        pointsMaterial,
+      ].forEach((r) => r.dispose());
+    },
   };
 }

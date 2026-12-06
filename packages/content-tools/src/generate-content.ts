@@ -19,7 +19,9 @@ export interface GenerateContentResult {
   renderWarningCount: number;
 }
 
-export async function generateContent(options: GenerateContentOptions = {}): Promise<GenerateContentResult> {
+export async function generateContent(
+  options: GenerateContentOptions = {},
+): Promise<GenerateContentResult> {
   const paths = resolveBlogPaths(options);
   const generatedPostsRoot = path.join(paths.generatedRoot, "posts");
   const siteBasePath = options.siteBasePath;
@@ -38,7 +40,13 @@ export async function generateContent(options: GenerateContentOptions = {}): Pro
   ]);
 
   const cacheFilePath = useCache
-    ? path.join(paths.repoRoot, "node_modules", ".cache", "woodfish-content", "render-cache-v1.json")
+    ? path.join(
+        paths.repoRoot,
+        "node_modules",
+        ".cache",
+        "woodfish-content",
+        "render-cache-v1.json",
+      )
     : undefined;
 
   const siteContent = await buildSiteContent({
@@ -51,7 +59,9 @@ export async function generateContent(options: GenerateContentOptions = {}): Pro
   });
 
   const renderDiagnosticsPath = path.join(paths.generatedRoot, "render-diagnostics.json");
-  const expectedPostFiles = new Set(Object.keys(siteContent.postsBySlug).map((slug) => `${slug}.json`));
+  const expectedPostFiles = new Set(
+    Object.keys(siteContent.postsBySlug).map((slug) => `${slug}.json`),
+  );
   const existingPostFiles = await readdir(generatedPostsRoot).catch(() => []);
 
   await Promise.all([

@@ -45,30 +45,62 @@ function readBorderBoxSize(el: HTMLElement, style: CSSStyleDeclaration) {
   const w = Number.parseFloat(style.width);
   const h = Number.parseFloat(style.height);
   const isBorderBox = style.boxSizing === "border-box";
-  const px = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight) + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.borderRightWidth);
-  const py = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom) + Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth);
+  const px =
+    Number.parseFloat(style.paddingLeft) +
+    Number.parseFloat(style.paddingRight) +
+    Number.parseFloat(style.borderLeftWidth) +
+    Number.parseFloat(style.borderRightWidth);
+  const py =
+    Number.parseFloat(style.paddingTop) +
+    Number.parseFloat(style.paddingBottom) +
+    Number.parseFloat(style.borderTopWidth) +
+    Number.parseFloat(style.borderBottomWidth);
   return {
     width: Number.isFinite(w) && w > 0 ? w + (isBorderBox ? 0 : px) : el.offsetWidth,
     height: Number.isFinite(h) && h > 0 ? h + (isBorderBox ? 0 : py) : el.offsetHeight,
   };
 }
 
-function resolveTransformedCorners(el: HTMLElement, bounds: DOMRect, style: CSSStyleDeclaration): MagneticPointerTarget["corners"] | undefined {
+function resolveTransformedCorners(
+  el: HTMLElement,
+  bounds: DOMRect,
+  style: CSSStyleDeclaration,
+): MagneticPointerTarget["corners"] | undefined {
   if (style.transform === "none" || typeof DOMMatrixReadOnly === "undefined") return undefined;
   try {
     const matrix = new DOMMatrixReadOnly(style.transform);
     const { width, height } = readBorderBoxSize(el, style);
     if (width <= 0 || height <= 0) return undefined;
 
-    const [ox = width / 2, oy = height / 2] = style.transformOrigin.split(" ").map((v) => Number.parseFloat(v));
-    const transformed = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => {
+    const [ox = width / 2, oy = height / 2] = style.transformOrigin
+      .split(" ")
+      .map((v) => Number.parseFloat(v));
+    const transformed = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+    ].map(([x, y]) => {
       const p = matrix.transformPoint({ w: 1, x: x! - ox, y: y! - oy, z: 0 });
       const invW = Math.abs(p.w) > 1e-6 ? 1 / p.w : 1;
       return { x: p.x * invW + ox, y: p.y * invW + oy };
     });
-    const minX = Math.min(transformed[0]!.x, transformed[1]!.x, transformed[2]!.x, transformed[3]!.x);
-    const minY = Math.min(transformed[0]!.y, transformed[1]!.y, transformed[2]!.y, transformed[3]!.y);
-    return transformed.map((c) => ({ x: bounds.left + c.x - minX, y: bounds.top + c.y - minY })) as unknown as MagneticPointerTarget["corners"];
+    const minX = Math.min(
+      transformed[0]!.x,
+      transformed[1]!.x,
+      transformed[2]!.x,
+      transformed[3]!.x,
+    );
+    const minY = Math.min(
+      transformed[0]!.y,
+      transformed[1]!.y,
+      transformed[2]!.y,
+      transformed[3]!.y,
+    );
+    return transformed.map((c) => ({
+      x: bounds.left + c.x - minX,
+      y: bounds.top + c.y - minY,
+    })) as unknown as MagneticPointerTarget["corners"];
   } catch {
     return undefined;
   }
@@ -104,7 +136,12 @@ function getFrameCorners(frame: MagneticPointerFrame): readonly MagneticPointerP
   const r = frame.x + frame.width / 2;
   const t = frame.y - frame.height / 2;
   const b = frame.y + frame.height / 2;
-  return [{ x: l, y: t }, { x: r, y: t }, { x: r, y: b }, { x: l, y: b }];
+  return [
+    { x: l, y: t },
+    { x: r, y: t },
+    { x: r, y: b },
+    { x: l, y: b },
+  ];
 }
 
 function setShapePoints(frame: MagneticPointerFrame) {
@@ -217,14 +254,20 @@ function hidePointer() {
   }
 }
 
-const handleVisibilityChange = () => { if (document.hidden) hidePointer(); };
+const handleVisibilityChange = () => {
+  if (document.hidden) hidePointer();
+};
 
 onMounted(() => {
   initializeMagneticPointerStyle();
   enabled = supportsMagneticPointer();
   if (!enabled) return;
-  shapeEl = pointerElement.value?.querySelector<SVGPolygonElement>("[data-magnetic-pointer-shape]") ?? null;
-  cornerEls = Array.from(pointerElement.value?.querySelectorAll<SVGPolylineElement>("[data-magnetic-pointer-corner]") ?? []);
+  shapeEl =
+    pointerElement.value?.querySelector<SVGPolygonElement>("[data-magnetic-pointer-shape]") ?? null;
+  cornerEls = Array.from(
+    pointerElement.value?.querySelectorAll<SVGPolylineElement>("[data-magnetic-pointer-corner]") ??
+      [],
+  );
   window.addEventListener("pointermove", handlePointerMove, { passive: true });
   window.addEventListener("pointerdown", handlePointerDown, { passive: true });
   window.addEventListener("pointerup", handlePointerUp, { passive: true });
@@ -283,7 +326,9 @@ onBeforeUnmount(() => {
   transition: opacity 120ms ease;
   will-change: width, height, transform;
 }
-.magnetic-pointer[data-visible="true"] { opacity: 1; }
+.magnetic-pointer[data-visible="true"] {
+  opacity: 1;
+}
 
 .magnetic-pointer__shape {
   position: absolute;
@@ -295,21 +340,64 @@ onBeforeUnmount(() => {
   filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--accent) 14%, transparent));
   transition: opacity 160ms ease;
 }
-.magnetic-pointer__shape polygon { fill: transparent; stroke: var(--stage-fg); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.magnetic-pointer__shape polyline { fill: none; stroke: var(--stage-fg); stroke-linecap: square; stroke-linejoin: miter; stroke-width: 1.5; opacity: 0; vector-effect: non-scaling-stroke; }
-.magnetic-pointer[data-magnetic="true"] .magnetic-pointer__shape { opacity: 1; }
+.magnetic-pointer__shape polygon {
+  fill: transparent;
+  stroke: var(--stage-fg);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.magnetic-pointer__shape polyline {
+  fill: none;
+  stroke: var(--stage-fg);
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  stroke-width: 1.5;
+  opacity: 0;
+  vector-effect: non-scaling-stroke;
+}
+.magnetic-pointer[data-magnetic="true"] .magnetic-pointer__shape {
+  opacity: 1;
+}
 
-:root:is([data-magnetic-pointer-style="corners"], [data-magnetic-pointer-style="corners-hairline"], [data-magnetic-pointer-style="corners-axis"], [data-magnetic-pointer-style="corners-contrast"]) .magnetic-pointer__shape {
+:root:is(
+    [data-magnetic-pointer-style="corners"],
+    [data-magnetic-pointer-style="corners-hairline"],
+    [data-magnetic-pointer-style="corners-axis"],
+    [data-magnetic-pointer-style="corners-contrast"]
+  )
+  .magnetic-pointer__shape {
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 26%, transparent));
 }
-:root:is([data-magnetic-pointer-style="corners"], [data-magnetic-pointer-style="corners-hairline"], [data-magnetic-pointer-style="corners-axis"], [data-magnetic-pointer-style="corners-contrast"]) .magnetic-pointer__shape polygon { opacity: 0; }
-:root:is([data-magnetic-pointer-style="corners"], [data-magnetic-pointer-style="corners-hairline"], [data-magnetic-pointer-style="corners-axis"], [data-magnetic-pointer-style="corners-contrast"]) .magnetic-pointer__shape polyline {
+:root:is(
+    [data-magnetic-pointer-style="corners"],
+    [data-magnetic-pointer-style="corners-hairline"],
+    [data-magnetic-pointer-style="corners-axis"],
+    [data-magnetic-pointer-style="corners-contrast"]
+  )
+  .magnetic-pointer__shape
+  polygon {
+  opacity: 0;
+}
+:root:is(
+    [data-magnetic-pointer-style="corners"],
+    [data-magnetic-pointer-style="corners-hairline"],
+    [data-magnetic-pointer-style="corners-axis"],
+    [data-magnetic-pointer-style="corners-contrast"]
+  )
+  .magnetic-pointer__shape
+  polyline {
   stroke: color-mix(in srgb, var(--stage-fg) 72%, var(--accent));
   opacity: 0.92;
 }
 
-:root[data-magnetic-pointer-style="corners-hairline"] .magnetic-pointer__shape { filter: none; }
-:root[data-magnetic-pointer-style="corners-hairline"] .magnetic-pointer__shape polyline { stroke: color-mix(in srgb, var(--stage-fg) 76%, transparent); stroke-width: 1; opacity: 0.72; }
+:root[data-magnetic-pointer-style="corners-hairline"] .magnetic-pointer__shape {
+  filter: none;
+}
+:root[data-magnetic-pointer-style="corners-hairline"] .magnetic-pointer__shape polyline {
+  stroke: color-mix(in srgb, var(--stage-fg) 76%, transparent);
+  stroke-width: 1;
+  opacity: 0.72;
+}
 
 :root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer {
   background:
@@ -318,20 +406,52 @@ onBeforeUnmount(() => {
     linear-gradient(var(--accent), var(--accent)) center bottom / 1px 5px no-repeat,
     linear-gradient(var(--accent), var(--accent)) left center / 5px 1px no-repeat;
 }
-:root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer__shape { filter: none; }
-:root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer__shape polyline { stroke: color-mix(in srgb, var(--stage-fg) 48%, var(--accent)); stroke-width: 1; opacity: 0.58; }
+:root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer__shape {
+  filter: none;
+}
+:root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer__shape polyline {
+  stroke: color-mix(in srgb, var(--stage-fg) 48%, var(--accent));
+  stroke-width: 1;
+  opacity: 0.58;
+}
 
-:root[data-magnetic-pointer-style="corners-contrast"] .magnetic-pointer__shape { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 34%, transparent)); }
-:root[data-magnetic-pointer-style="corners-contrast"] .magnetic-pointer__shape polyline { stroke: var(--accent); stroke-width: 2; opacity: 1; }
+:root[data-magnetic-pointer-style="corners-contrast"] .magnetic-pointer__shape {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 34%, transparent));
+}
+:root[data-magnetic-pointer-style="corners-contrast"] .magnetic-pointer__shape polyline {
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 1;
+}
 
-:root[data-magnetic-pointer-style="glass"] .magnetic-pointer__shape polygon { fill: color-mix(in srgb, var(--surface-2) 30%, transparent); stroke: color-mix(in srgb, var(--stage-fg) 46%, var(--accent)); stroke-width: 1; }
-:root[data-magnetic-pointer-style="glass"] .magnetic-pointer__shape { filter: drop-shadow(0 8px 20px color-mix(in srgb, var(--accent) 16%, transparent)); }
+:root[data-magnetic-pointer-style="glass"] .magnetic-pointer__shape polygon {
+  fill: color-mix(in srgb, var(--surface-2) 30%, transparent);
+  stroke: color-mix(in srgb, var(--stage-fg) 46%, var(--accent));
+  stroke-width: 1;
+}
+:root[data-magnetic-pointer-style="glass"] .magnetic-pointer__shape {
+  filter: drop-shadow(0 8px 20px color-mix(in srgb, var(--accent) 16%, transparent));
+}
 
-:root[data-magnetic-pointer-style="precision"] .magnetic-pointer__shape polygon { fill: transparent; stroke: color-mix(in srgb, var(--accent) 76%, var(--stage-fg)); stroke-dasharray: 2 2; stroke-width: 1; }
-:root[data-magnetic-pointer-style="precision"] .magnetic-pointer__shape { filter: none; }
+:root[data-magnetic-pointer-style="precision"] .magnetic-pointer__shape polygon {
+  fill: transparent;
+  stroke: color-mix(in srgb, var(--accent) 76%, var(--stage-fg));
+  stroke-dasharray: 2 2;
+  stroke-width: 1;
+}
+:root[data-magnetic-pointer-style="precision"] .magnetic-pointer__shape {
+  filter: none;
+}
 
-:root[data-magnetic-pointer-style="inverse"] .magnetic-pointer__shape { filter: none; mix-blend-mode: difference; }
-:root[data-magnetic-pointer-style="inverse"] .magnetic-pointer__shape polygon { fill: rgba(255, 255, 255, 0.92); stroke: white; stroke-width: 0; }
+:root[data-magnetic-pointer-style="inverse"] .magnetic-pointer__shape {
+  filter: none;
+  mix-blend-mode: difference;
+}
+:root[data-magnetic-pointer-style="inverse"] .magnetic-pointer__shape polygon {
+  fill: rgba(255, 255, 255, 0.92);
+  stroke: white;
+  stroke-width: 0;
+}
 
 .magnetic-pointer__dot {
   position: absolute;
@@ -344,23 +464,71 @@ onBeforeUnmount(() => {
   background: var(--stage-fg);
   box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 46%, transparent);
   transform: translate(-50%, -50%);
-  transition: width 160ms ease, height 160ms ease, opacity 160ms ease, transform 100ms ease;
+  transition:
+    width 160ms ease,
+    height 160ms ease,
+    opacity 160ms ease,
+    transform 100ms ease;
 }
-.magnetic-pointer[data-magnetic="true"] .magnetic-pointer__dot { width: 3px; height: 3px; opacity: 0.72; }
+.magnetic-pointer[data-magnetic="true"] .magnetic-pointer__dot {
+  width: 3px;
+  height: 3px;
+  opacity: 0.72;
+}
 
-:root:is([data-magnetic-pointer-style="corners"], [data-magnetic-pointer-style="corners-hairline"], [data-magnetic-pointer-style="corners-axis"], [data-magnetic-pointer-style="corners-contrast"]) .magnetic-pointer__dot {
+:root:is(
+    [data-magnetic-pointer-style="corners"],
+    [data-magnetic-pointer-style="corners-hairline"],
+    [data-magnetic-pointer-style="corners-axis"],
+    [data-magnetic-pointer-style="corners-contrast"]
+  )
+  .magnetic-pointer__dot {
   background: color-mix(in srgb, var(--stage-fg) 70%, var(--accent));
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 36%, transparent);
 }
-:root[data-magnetic-pointer-style="corners-hairline"] .magnetic-pointer__dot { width: 4px; height: 4px; background: var(--stage-fg); box-shadow: none; }
-:root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer__dot { width: 6px; height: 6px; border-color: var(--accent); background: transparent; box-shadow: none; }
-:root[data-magnetic-pointer-style="corners-contrast"] .magnetic-pointer__dot { width: 4px; height: 4px; border-color: transparent; background: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 50%, transparent); }
-:root[data-magnetic-pointer-style="glass"] .magnetic-pointer__dot { background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 50%, transparent); }
-:root[data-magnetic-pointer-style="precision"] .magnetic-pointer__dot { width: 5px; height: 5px; background: var(--stage-fg); box-shadow: none; }
-:root[data-magnetic-pointer-style="inverse"] .magnetic-pointer__dot { border-color: transparent; background: white; box-shadow: none; mix-blend-mode: difference; }
-.magnetic-pointer[data-pressed="true"] .magnetic-pointer__dot { transform: translate(-50%, -50%) scale(1.7); }
+:root[data-magnetic-pointer-style="corners-hairline"] .magnetic-pointer__dot {
+  width: 4px;
+  height: 4px;
+  background: var(--stage-fg);
+  box-shadow: none;
+}
+:root[data-magnetic-pointer-style="corners-axis"] .magnetic-pointer__dot {
+  width: 6px;
+  height: 6px;
+  border-color: var(--accent);
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-magnetic-pointer-style="corners-contrast"] .magnetic-pointer__dot {
+  width: 4px;
+  height: 4px;
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+:root[data-magnetic-pointer-style="glass"] .magnetic-pointer__dot {
+  background: var(--accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+:root[data-magnetic-pointer-style="precision"] .magnetic-pointer__dot {
+  width: 5px;
+  height: 5px;
+  background: var(--stage-fg);
+  box-shadow: none;
+}
+:root[data-magnetic-pointer-style="inverse"] .magnetic-pointer__dot {
+  border-color: transparent;
+  background: white;
+  box-shadow: none;
+  mix-blend-mode: difference;
+}
+.magnetic-pointer[data-pressed="true"] .magnetic-pointer__dot {
+  transform: translate(-50%, -50%) scale(1.7);
+}
 
 @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
-  .magnetic-pointer { display: none; }
+  .magnetic-pointer {
+    display: none;
+  }
 }
 </style>

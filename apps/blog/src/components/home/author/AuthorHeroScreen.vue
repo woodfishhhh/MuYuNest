@@ -18,7 +18,12 @@ const stats = computed(() => [
     <div class="author-screen__shell">
       <article class="author-screen__panel author-screen__panel--poster author-screen__panel--hero">
         <div class="author-hero__cover" data-author-reveal>
-          <img :alt="props.author.name" :src="props.author.heroImage" class="author-hero__cover-img" draggable="false" />
+          <img
+            :alt="props.author.name"
+            :src="props.author.heroImage"
+            class="author-hero__cover-img"
+            draggable="false"
+          />
           <div aria-hidden="true" class="author-hero__cover-shade"></div>
           <div class="author-hero__cover-id">
             <h2 class="author-hero__name">{{ props.author.name }}</h2>
@@ -43,7 +48,13 @@ const stats = computed(() => [
 </template>
 
 <style scoped>
-.author-hero__cover { position: relative; flex: 1; min-height: 0; overflow: hidden; isolation: isolate; }
+.author-hero__cover {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
 
 .author-hero__cover::before {
   content: "";
@@ -71,7 +82,13 @@ const stats = computed(() => [
   inset: 0;
   z-index: 2;
   background:
-    linear-gradient(180deg, rgba(5, 5, 16, 0.04) 0%, transparent 28%, rgba(5, 5, 16, 0.72) 68%, rgba(5, 5, 16, 0.96) 100%),
+    linear-gradient(
+      180deg,
+      rgba(5, 5, 16, 0.04) 0%,
+      transparent 28%,
+      rgba(5, 5, 16, 0.72) 68%,
+      rgba(5, 5, 16, 0.96) 100%
+    ),
     linear-gradient(90deg, rgba(5, 5, 16, 0.18), transparent 50%);
   pointer-events: none;
 }
@@ -118,26 +135,67 @@ const stats = computed(() => [
   border-top: 1px solid var(--border-subtle);
 }
 
-.author-hero__stats { display: flex; gap: clamp(1.2rem, 2vw, 2.4rem); margin: 0; flex-wrap: wrap; }
-.author-hero__stat dt { font-size: 0.66rem; letter-spacing: 0.3em; text-transform: uppercase; color: var(--stage-hint); }
-.author-hero__stat dd { margin: 0.55rem 0 0; font-size: clamp(1.8rem, 2.8vw, 2.6rem); line-height: 1; color: var(--stage-fg); }
+.author-hero__stats {
+  display: flex;
+  gap: clamp(1.2rem, 2vw, 2.4rem);
+  margin: 0;
+  flex-wrap: wrap;
+}
+.author-hero__stat dt {
+  font-size: 0.66rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--stage-hint);
+}
+.author-hero__stat dd {
+  margin: 0.55rem 0 0;
+  font-size: clamp(1.8rem, 2.8vw, 2.6rem);
+  line-height: 1;
+  color: var(--stage-fg);
+}
 
 @media (max-width: 767px) {
   .author-hero__cover-shade {
-    background: linear-gradient(180deg, rgba(5, 5, 16, 0.08) 0%, transparent 24%, rgba(5, 5, 16, 0.82) 64%, rgba(5, 5, 16, 0.98) 100%);
+    background: linear-gradient(
+      180deg,
+      rgba(5, 5, 16, 0.08) 0%,
+      transparent 24%,
+      rgba(5, 5, 16, 0.82) 64%,
+      rgba(5, 5, 16, 0.98) 100%
+    );
   }
-  .author-hero__footer { flex-direction: column; gap: 0.9rem; }
-  .author-hero__stats { gap: 1rem; }
-  .author-hero__stat dd { font-size: 1.7rem; }
+  .author-hero__footer {
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+  .author-hero__stats {
+    gap: 1rem;
+  }
+  .author-hero__stat dd {
+    font-size: 1.7rem;
+  }
 }
 
 :root[data-theme="day"] .author-hero__cover-shade {
-  background: linear-gradient(180deg, rgba(247, 243, 234, 0.06) 0%, transparent 26%, rgba(247, 243, 234, 0.74) 68%, rgba(247, 243, 234, 0.97) 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(247, 243, 234, 0.06) 0%,
+    transparent 26%,
+    rgba(247, 243, 234, 0.74) 68%,
+    rgba(247, 243, 234, 0.97) 100%
+  );
 }
-:root[data-theme="day"] .author-hero__name { color: #17191f; text-shadow: 0 0.16em 0.5em rgba(255, 255, 255, 0.42); }
-:root[data-theme="day"] .author-hero__role { color: rgba(23, 25, 31, 0.72); }
+:root[data-theme="day"] .author-hero__name {
+  color: #17191f;
+  text-shadow: 0 0.16em 0.5em rgba(255, 255, 255, 0.42);
+}
+:root[data-theme="day"] .author-hero__role {
+  color: rgba(23, 25, 31, 0.72);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .author-hero__cover-img { transition: none; }
+  .author-hero__cover-img {
+    transition: none;
+  }
 }
 </style>

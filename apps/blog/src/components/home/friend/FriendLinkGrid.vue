@@ -20,7 +20,12 @@ const waterfallColumns = computed(() => {
 <template>
   <div data-testid="friend-waterfall-scroller" class="friend-waterfall-scroller">
     <div data-testid="friend-waterfall-grid" class="friend-waterfall-grid">
-      <section v-for="(column, idx) in waterfallColumns" :key="idx" data-testid="friend-waterfall-column" class="friend-waterfall-column">
+      <section
+        v-for="(column, idx) in waterfallColumns"
+        :key="idx"
+        data-testid="friend-waterfall-column"
+        class="friend-waterfall-column"
+      >
         <TransitionGroup name="friend-card-list" tag="div" class="friend-waterfall-column__cards">
           <FriendLinkCard v-for="card in column" :key="card.id" :link="card.link" :rotate-deg="0" />
         </TransitionGroup>
@@ -30,13 +35,64 @@ const waterfallColumns = computed(() => {
 </template>
 
 <style scoped>
-.friend-waterfall-scroller { min-height: max-content; overflow: visible; padding: 0.35rem 0.65rem 1.8rem; }
-.friend-waterfall-grid { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.05rem; }
-.friend-waterfall-column, .friend-waterfall-column__cards { display: grid; align-content: start; gap: 1.05rem; min-width: 0; }
-.friend-waterfall-column { padding-block: 0.35rem; }
-.friend-card-list-enter-active, .friend-card-list-leave-active, .friend-card-list-move { transition: opacity 260ms ease, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-.friend-card-list-enter-from, .friend-card-list-leave-to { opacity: 0; transform: translateY(18px); }
-@media (max-width: 639px) { .friend-waterfall-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; } .friend-waterfall-column, .friend-waterfall-column__cards { gap: 1rem; } }
-@media (min-width: 768px) { .friend-waterfall-scroller { padding: 0.5rem 0.9rem 2.2rem; } .friend-waterfall-grid, .friend-waterfall-column, .friend-waterfall-column__cards { gap: 1.25rem; } }
-@media (prefers-reduced-motion: reduce) { .friend-card-list-enter-active, .friend-card-list-leave-active, .friend-card-list-move { transition: none; } }
+.friend-waterfall-scroller {
+  min-height: max-content;
+  overflow: visible;
+  padding: 0.35rem 0.65rem 1.8rem;
+}
+.friend-waterfall-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.05rem;
+}
+.friend-waterfall-column,
+.friend-waterfall-column__cards {
+  display: grid;
+  align-content: start;
+  gap: 1.05rem;
+  min-width: 0;
+}
+.friend-waterfall-column {
+  padding-block: 0.35rem;
+}
+.friend-card-list-enter-active,
+.friend-card-list-leave-active,
+.friend-card-list-move {
+  transition:
+    opacity 260ms ease,
+    transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.friend-card-list-enter-from,
+.friend-card-list-leave-to {
+  opacity: 0;
+  transform: translateY(18px);
+}
+@media (max-width: 639px) {
+  .friend-waterfall-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .friend-waterfall-column,
+  .friend-waterfall-column__cards {
+    gap: 1rem;
+  }
+}
+@media (min-width: 768px) {
+  .friend-waterfall-scroller {
+    padding: 0.5rem 0.9rem 2.2rem;
+  }
+  .friend-waterfall-grid,
+  .friend-waterfall-column,
+  .friend-waterfall-column__cards {
+    gap: 1.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .friend-card-list-enter-active,
+  .friend-card-list-leave-active,
+  .friend-card-list-move {
+    transition: none;
+  }
+}
 </style>

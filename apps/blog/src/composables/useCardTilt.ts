@@ -18,8 +18,14 @@ const isReducedMotion = () =>
 
 export function useCardTilt(config: CardTiltConfig) {
   const base = () => ({
-    rotateX: "0deg", rotateY: "0deg", glareX: "50%", glareY: "50%",
-    glareOpacity: "0", lift: "0px", shadowY: config.baseShadowY, shadowBlur: config.baseShadowBlur,
+    rotateX: "0deg",
+    rotateY: "0deg",
+    glareX: "50%",
+    glareY: "50%",
+    glareOpacity: "0",
+    lift: "0px",
+    shadowY: config.baseShadowY,
+    shadowBlur: config.baseShadowBlur,
   });
   const state = shallowRef(base());
   const p = config.prefix;
@@ -54,9 +60,17 @@ export function useCardTilt(config: CardTiltConfig) {
   }
   function onFocus() {
     if (isReducedMotion()) return;
-    state.value = { ...base(), glareOpacity: "0.22", lift: "-4px", shadowY: config.focusShadowY, shadowBlur: config.focusShadowBlur };
+    state.value = {
+      ...base(),
+      glareOpacity: "0.22",
+      lift: "-4px",
+      shadowY: config.focusShadowY,
+      shadowBlur: config.focusShadowBlur,
+    };
   }
-  function reset() { state.value = base(); }
+  function reset() {
+    state.value = base();
+  }
 
   return { style, onPointerMove, onFocus, reset };
 }

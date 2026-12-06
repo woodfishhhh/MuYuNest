@@ -31,7 +31,12 @@ export const isOptimizableImageAsset = (filePath: string) =>
   SUPPORTED_RASTER_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 export async function collectImageAssetFiles(rootDir: string): Promise<string[]> {
-  if (!(await stat(rootDir).then((s) => s.isDirectory()).catch(() => false))) return [];
+  if (
+    !(await stat(rootDir)
+      .then((s) => s.isDirectory())
+      .catch(() => false))
+  )
+    return [];
   const files: string[] = [];
   async function walk(dir: string) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -47,29 +52,63 @@ export async function collectImageAssetFiles(rootDir: string): Promise<string[]>
 export async function optimizeImageAsset(filePath: string): Promise<OptimizeImageAssetResult> {
   const ext = path.extname(filePath).toLowerCase();
   if (!SUPPORTED_RASTER_EXTENSIONS.has(ext)) {
-    return { filePath, status: "skipped", beforeBytes: 0, afterBytes: 0, savedBytes: 0, reason: "unsupported-format" };
+    return {
+      filePath,
+      status: "skipped",
+      beforeBytes: 0,
+      afterBytes: 0,
+      savedBytes: 0,
+      reason: "unsupported-format",
+    };
   }
   const original = await readFile(filePath);
   const beforeBytes = original.byteLength;
   if (beforeBytes < MIN_BYTES_TO_PROCESS) {
-    return { filePath, status: "skipped", beforeBytes, afterBytes: beforeBytes, savedBytes: 0, reason: "below-threshold" };
+    return {
+      filePath,
+      status: "skipped",
+      beforeBytes,
+      afterBytes: beforeBytes,
+      savedBytes: 0,
+      reason: "below-threshold",
+    };
   }
   try {
     const image = sharp(original, { animated: false, limitInputPixels: false }).rotate();
     const optimized = await (
-      ext === ".png" ? image.png({ compressionLevel: 9, palette: true, effort: 10, quality: 90 })
-      : ext === ".jpg" || ext === ".jpeg" ? image.jpeg({ quality: 82, mozjpeg: true })
-      : image.webp({ quality: 80, effort: 6 })
+      ext === ".png"
+        ? image.png({ compressionLevel: 9, palette: true, effort: 10, quality: 90 })
+        : ext === ".jpg" || ext === ".jpeg"
+          ? image.jpeg({ quality: 82, mozjpeg: true })
+          : image.webp({ quality: 80, effort: 6 })
     ).toBuffer();
     if (optimized.byteLength >= beforeBytes) {
-      return { filePath, status: "skipped", beforeBytes, afterBytes: beforeBytes, savedBytes: 0, reason: "not-smaller" };
+      return {
+        filePath,
+        status: "skipped",
+        beforeBytes,
+        afterBytes: beforeBytes,
+        savedBytes: 0,
+        reason: "not-smaller",
+      };
     }
     await writeFile(filePath, optimized);
-    return { filePath, status: "optimized", beforeBytes, afterBytes: optimized.byteLength, savedBytes: beforeBytes - optimized.byteLength };
+    return {
+      filePath,
+      status: "optimized",
+      beforeBytes,
+      afterBytes: optimized.byteLength,
+      savedBytes: beforeBytes - optimized.byteLength,
+    };
   } catch (error) {
     return {
-      filePath, status: "failed", beforeBytes, afterBytes: beforeBytes, savedBytes: 0,
-      reason: "error", errorMessage: error instanceof Error ? error.message : String(error),
+      filePath,
+      status: "failed",
+      beforeBytes,
+      afterBytes: beforeBytes,
+      savedBytes: 0,
+      reason: "error",
+      errorMessage: error instanceof Error ? error.message : String(error),
     };
   }
 }
