@@ -35,7 +35,7 @@ describe("magnetic pointer style selection", () => {
 
   it("keeps variant declarations on pointer descendants instead of the document root", () => {
     const source = readFileSync(
-      resolve(process.cwd(), "src/components/layout/MagneticPointer.vue"),
+      resolve(process.cwd(), "../blog/src/components/layout/MagneticPointer.vue"),
       "utf8",
     );
 

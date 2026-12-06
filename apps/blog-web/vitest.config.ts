@@ -1,12 +1,14 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
+import { blogSharedSource } from "./vite/shared-source";
 
 export default defineConfig({
-  plugins: [vue()],
+  define: { __BLOG_WEB_OUTLET__: JSON.stringify("RouterView") },
+  plugins: [blogSharedSource(), vue()],
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@blog": fileURLToPath(new URL("../blog/src", import.meta.url)),
       "vite-plus/test": "vitest",
     },
   },

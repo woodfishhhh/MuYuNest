@@ -7,7 +7,7 @@ import {
   type StarMode, type StarControl,
 } from "@/components/playground/star-clusters";
 
-useHead({ title: "星光运动实验室 · Woodfish" });
+onMounted(() => { document.title = "星光运动实验室 · Woodfish"; });
 const mode = ref<StarMode>(SELECTED_PLAYGROUND.mode);
 const modes = reactive(createModeSettings());
 const settings = computed(() => modes[mode.value]);

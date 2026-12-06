@@ -1,8 +1,12 @@
 import type { AuthorProfileData, FriendLinkData, PostArticle, PostSummary, WorkProjectData } from "@/types/content";
-import type seriesConfig from "./docs-series.json";
-import { staticSource } from "./static-source";
+import { getPostSummaries, loadPostArticle, resolvePostSlug } from "@blog/content/posts";
+import { loadAuthorProfile } from "@blog/content/author";
+import { loadFriendLinks } from "@blog/content/friends";
+import { getWorkProjects } from "@blog/content/works";
+import { filterBlogPosts } from "@blog/content/blog-hub";
+import series from "@blog/content/docs-series.json";
 
-export type Series = (typeof seriesConfig)[number];
+export type Series = (typeof series)[number];
 export type SearchHit = PostSummary;
 
 export interface ContentSource {
@@ -18,4 +22,17 @@ export interface ContentSource {
 
 const mode = import.meta.env.VITE_CONTENT_SOURCE || "static";
 if (mode !== "static") throw new Error(`Content source is not available yet: ${mode}`);
-export const contentSource: ContentSource = staticSource;
+
+export const contentSource: ContentSource = {
+  listPosts: getPostSummaries,
+  resolveSlug: resolvePostSlug,
+  async getPost(slug) {
+    const article = await loadPostArticle(slug);
+    return article ? { article, canonicalSlug: article.canonicalSlug } : null;
+  },
+  async search(query) { return filterBlogPosts(await getPostSummaries(), { query }); },
+  getProfile: loadAuthorProfile,
+  listFriends: loadFriendLinks,
+  async listWorks() { return getWorkProjects(); },
+  async listSeries() { return series; },
+};

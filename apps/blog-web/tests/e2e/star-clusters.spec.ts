@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import selectedPlayground from "../../src/content/star-playground.json" with { type: "json" };
+import selectedPlayground from "../../../blog/src/content/star-playground.json" with { type: "json" };
 
 const evidence = "../../output/blog-web-visual/star-clusters";
 const route = "/playground/star-clusters";

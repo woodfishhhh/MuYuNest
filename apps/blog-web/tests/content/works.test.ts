@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getWorkProjects } from "../../src/content/works";
+import { getWorkProjects } from "@/content/works";
 
 describe("works content", () => {
   it("includes the MuYu image bed project", () => {

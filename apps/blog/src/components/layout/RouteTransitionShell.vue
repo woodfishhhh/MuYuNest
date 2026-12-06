@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, reactive, watch } from "vue";
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, provide, reactive, resolveComponent, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import gsap from "gsap";
 
@@ -12,6 +12,16 @@ import { resolveSiteModeFromRoute } from "@/utils/site-mode";
 import { playRouteTransition } from "@/composables/useRouteTransitionOrchestrator";
 import { resolveTransitionIntent } from "@/motion/route-transition-intent";
 import { useSiteStore, type SiteMode } from "@/stores/site";
+
+declare const __BLOG_WEB_OUTLET__: string | undefined;
+const outletTag = typeof __BLOG_WEB_OUTLET__ === "string" ? __BLOG_WEB_OUTLET__ : "NuxtPage";
+const PageOutlet = defineComponent({
+  name: "PageOutlet",
+  render() {
+    const target = resolveComponent(outletTag);
+    return h(target as ReturnType<typeof defineComponent>, null, this.$slots);
+  },
+});
 
 const ThreeSceneCanvas = defineAsyncComponent(() => import("@/components/scene/ThreeSceneCanvas.vue"));
 const HomeView = defineAsyncComponent(() => import("@/views/HomeView.vue"));
@@ -152,13 +162,13 @@ watch(
         :ready="docsPage.ready"
         @scroll="docsPage.onScroll?.($event)"
       >
-        <NuxtPage v-slot="{ Component, route: routeView }">
+        <PageOutlet v-slot="{ Component, route: routeView }">
           <component :is="Component" :key="routeView.path" data-route-view />
-        </NuxtPage>
+        </PageOutlet>
       </DocsLayout>
-      <NuxtPage v-else v-slot="{ Component, route: routeView }">
+      <PageOutlet v-else v-slot="{ Component, route: routeView }">
         <component v-if="!isHomeRoute" :is="Component" :key="routeView.path" data-route-view />
-      </NuxtPage>
+      </PageOutlet>
     </div>
   </div>
 </template>

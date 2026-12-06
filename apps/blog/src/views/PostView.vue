@@ -8,6 +8,7 @@ import { getPostSummaries, loadPostArticle, resolvePostSlug } from "@/content/po
 import { normalizeDocsLinks } from "@/content/docs-links";
 import { sanitizeSlug } from "@/utils/input-validator";
 import { trackAnalyticsEvent } from "@/utils/analytics";
+import { getBaseUrl } from "@/utils/base-url";
 import type { PostArticle, PostSummary } from "@/types/content";
 
 const route = useRoute();
@@ -59,6 +60,10 @@ async function load() {
       getPostSummaries(),
     ]);
     if (token !== requestToken) return;
+    if (canonical && canonical !== slug && typeof router?.replace === "function") {
+      await router.replace({ name: "post", params: { slug: canonical }, query: route.query, hash: route.hash });
+      return;
+    }
     posts.value = summaries;
     article.value = nextArticle;
     resolvedSlug.value = canonical ?? "";
@@ -80,14 +85,15 @@ function handleArticleLink(event: MouseEvent) {
   const link = (event.target as Element)?.closest<HTMLAnchorElement>("#article-container a[href]");
   if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
   const url = new URL(link.href);
-  if (url.origin !== location.origin || !url.pathname.startsWith("/posts/")) return;
+  const base = getBaseUrl();
+  if (url.origin !== location.origin || !url.pathname.startsWith(`${base}posts/`)) return;
   event.preventDefault();
   if (url.pathname === location.pathname && url.hash) {
     window.location.hash = url.hash;
     return;
   }
   void router.push({
-    path: url.pathname,
+    path: `/${url.pathname.slice(base.length)}`,
     query: { ...backQuery.value, ...Object.fromEntries(url.searchParams) },
     hash: url.hash,
   });

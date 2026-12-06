@@ -3,13 +3,15 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwind from "@tailwindcss/postcss";
 import { VitePWA } from "vite-plugin-pwa";
+import { blogSharedSource } from "./vite/shared-source";
 import { staticArticles } from "./vite/static-articles";
 
 const base = process.env.VITE_BASE_URL || "/";
 
 export default defineConfig({
   base,
-  plugins: [vue(), staticArticles(), VitePWA({
+  define: { __BLOG_WEB_OUTLET__: JSON.stringify("RouterView") },
+  plugins: [blogSharedSource(), vue(), staticArticles(), VitePWA({
     registerType: "autoUpdate",
     injectRegister: "auto",
     manifest: {
@@ -69,15 +71,20 @@ export default defineConfig({
     },
   })],
   publicDir: "../blog/public",
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)), "~": fileURLToPath(new URL("./src", import.meta.url)) } },
+  resolve: {
+    alias: {
+      "@blog": fileURLToPath(new URL("../blog/src", import.meta.url)),
+    },
+  },
   css: { postcss: { plugins: [tailwind()] } },
   server: { proxy: { "/api": "http://127.0.0.1:8080" } },
   build: {
     target: "es2020", reportCompressedSize: false, chunkSizeWarningLimit: 600,
     rollupOptions: { output: { manualChunks(id) {
-      if (id.includes("/node_modules/three/build/")) return "three-core";
-      if (id.includes("/node_modules/three/examples/jsm/controls/")) return "three-addons";
-      if (/\/node_modules\/(?:@vue|vue|vue-router|pinia)\//.test(id)) return "vue-vendor";
+      const normalized = id.replace(/\\/g, "/");
+      if (normalized.includes("/node_modules/three/build/")) return "three-core";
+      if (normalized.includes("/node_modules/three/examples/jsm/controls/")) return "three-addons";
+      if (/\/node_modules\/(?:@vue|vue|vue-router|pinia)\//.test(normalized)) return "vue-vendor";
     } } },
   },
 });

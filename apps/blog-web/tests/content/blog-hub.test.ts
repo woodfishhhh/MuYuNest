@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PostSummary } from "../../src/types/content";
-import { buildBlogFacets, filterBlogPosts, sortBlogPosts } from "../../src/content/blog-hub";
+import type { PostSummary } from "@/types/content";
+import { buildBlogFacets, filterBlogPosts, sortBlogPosts } from "@/content/blog-hub";
 
 const posts: PostSummary[] = [
   {

@@ -1,4 +1,5 @@
 import type { WorkProjectData } from "@/types/content";
+import { normalizeContentPayload } from "./content-url-normalizer";
 
 const workProjects: WorkProjectData[] = [
   {
@@ -48,6 +49,8 @@ const workProjects: WorkProjectData[] = [
   },
 ];
 
+const projects = normalizeContentPayload(workProjects);
+
 export function getWorkProjects() {
-  return workProjects;
+  return projects;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PostSummary } from "../../src/types/content";
-import { resolvePostSlugFromIndex } from "../../src/content/post-helpers";
+import type { PostSummary } from "@/types/content";
+import { resolvePostSlugFromIndex } from "@/content/post-helpers";
 
 const posts: PostSummary[] = [
   {
