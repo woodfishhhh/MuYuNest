@@ -164,4 +164,30 @@ describe("useVisitorCount", () => {
       vi.useRealTimers();
     }
   });
+
+  it("aborts a stalled response.json() body read after the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+            }),
+        }),
+      );
+
+      const visitorCount = useVisitorCount();
+      const pending = visitorCount.hydrate();
+      await vi.advanceTimersByTimeAsync(8000);
+      await pending;
+
+      expect(visitorCount.total.value).toBe(null);
+      expect(visitorCount.hasError.value).toBe(true);
+      expect(visitorCount.isLoading.value).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

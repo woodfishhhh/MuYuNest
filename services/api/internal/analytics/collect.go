@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/url"
 	"regexp"
@@ -53,6 +54,8 @@ func (s *Store) Collect(ctx context.Context, payload any, clientIP, userAgent st
 		cancel()
 		if err == nil {
 			s.lastCleanupDay = event.EventDay
+		} else {
+			slog.Warn("analytics retention cleanup failed", "error", err, "cutoff", cutoff)
 		}
 	}
 	return true, nil

@@ -652,5 +652,96 @@ describe("image-bed-api", () => {
 
     const root = path.resolve(os.tmpdir(), "image-root-test");
     expect(() => resolveUnderRoot(root, "../image-root-test-escape/a.png")).toThrow("UPLOAD_INVALID_PATH");
+    expect(() => resolveUnderRoot(root, "")).toThrow("UPLOAD_INVALID_PATH");
+    expect(() => resolveUnderRoot(root, ".")).toThrow("UPLOAD_INVALID_PATH");
+  });
+
+  it("bounds active rate-limiter buckets to maxEntries with O(1) eviction instead of per-request scans", () => {
+    const limiter = new InMemoryRateLimiter(50);
+    const pruneSpy = vi.spyOn(limiter, "pruneExpired");
+
+    for (let i = 0; i < 200; i += 1) {
+      const result = limiter.check(`ip-${i}`, { max: 5, windowMs: 60_000 });
+      expect(result.allowed).toBe(true);
+    }
+
+    expect(limiter.size).toBe(50);
+    // Prune cooldown keeps expiry sweeps bounded even under sustained distinct-key pressure.
+    expect(pruneSpy.mock.calls.length).toBeLessThanOrEqual(2);
+    // Oldest entries were evicted, while the most recent key remains tracked.
+    expect(limiter.check("ip-199", { max: 5, windowMs: 60_000 }).remaining).toBe(3);
+  });
+
+  it("serializes concurrent identical-hash uploads so rollback never deletes committed files", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const uploaderA = seedToken(fixture, { role: "member", scopes: ["upload", "images:read"] });
+    const uploaderB = seedToken(fixture, { role: "member", scopes: ["upload", "images:read"] });
+    const png = await makeImageBuffer("png");
+
+    fixture.db.exec(`
+      CREATE TRIGGER fail_injected_upload BEFORE INSERT ON images
+      WHEN NEW.display_name = 'fail-concurrent.png'
+      BEGIN
+        SELECT RAISE(ABORT, 'injected db write failure');
+      END;
+    `);
+
+    const [firstResp, secondResp] = await Promise.all([
+      uploadOne(fixture, uploaderA.raw, {
+        bytes: png,
+        name: "fail-concurrent.png",
+        type: "image/png",
+      }),
+      uploadOne(fixture, uploaderB.raw, {
+        bytes: png,
+        name: "ok-concurrent.png",
+        type: "image/png",
+      }),
+    ]);
+
+    expect(firstResp.status).toBe(500);
+    expect(secondResp.status).toBe(201);
+    const okBody = (await secondResp.json()) as {
+      id: string;
+      originalUrl: string;
+      thumbnailUrl: string;
+      url: string;
+    };
+
+    const [thirdResp, fourthResp] = await Promise.all([
+      uploadOne(fixture, uploaderB.raw, {
+        bytes: png,
+        name: "ok-concurrent-2.png",
+        type: "image/png",
+      }),
+      uploadOne(fixture, uploaderA.raw, {
+        bytes: png,
+        name: "fail-concurrent.png",
+        type: "image/png",
+      }),
+    ]);
+
+    expect(thirdResp.status).toBe(201);
+    expect(fourthResp.status).toBe(500);
+
+    for (const publicUrl of [okBody.originalUrl, okBody.url, okBody.thumbnailUrl]) {
+      const rel = publicUrl.split("/o/")[1];
+      expect((await stat(path.join(fixture.env.imageRoot, rel))).isFile()).toBe(true);
+    }
+
+    const imageRows = fixture.db.prepare("SELECT id, display_name FROM images ORDER BY created_at ASC").all() as Array<{
+      id: string;
+      display_name: string;
+    }>;
+    expect(imageRows.map((row) => row.display_name)).toEqual(["ok-concurrent.png", "ok-concurrent-2.png"]);
+
+    const variantRows = fixture.db.prepare("SELECT relative_path FROM image_variants").all() as Array<{
+      relative_path: string;
+    }>;
+    expect(variantRows).toHaveLength(6);
+    for (const variant of variantRows) {
+      expect((await stat(path.join(fixture.env.imageRoot, variant.relative_path))).isFile()).toBe(true);
+    }
   });
 });

@@ -65,7 +65,9 @@ watch(isOpen, async (open, wasOpen) => {
         ? document.activeElement
         : null;
     await nextTick();
-    closeButtonRef.value?.focus();
+    if (isOpen.value) {
+      closeButtonRef.value?.focus();
+    }
     return;
   }
 
@@ -74,7 +76,9 @@ watch(isOpen, async (open, wasOpen) => {
     previouslyFocusedElement = null;
     if (target?.isConnected) {
       await nextTick();
-      target.focus();
+      if (!isOpen.value && target.isConnected) {
+        target.focus();
+      }
     }
   }
 });

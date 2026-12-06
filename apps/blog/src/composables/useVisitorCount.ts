@@ -37,9 +37,9 @@ async function loadCount() {
   const shouldRegister = visitor && !visitor.registered;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  let response: Response;
+  let payload: { total?: number };
   try {
-    response = await fetch(
+    const response = await fetch(
       `${getBaseUrl()}${API_PATH}${shouldRegister ? "/visit" : ""}`,
       shouldRegister
         ? {
@@ -49,11 +49,11 @@ async function loadCount() {
           }
         : { signal: controller.signal },
     );
+    if (!response.ok) throw new Error(`Visitor count request failed: ${response.status}`);
+    payload = await response.json() as { total?: number };
   } finally {
     clearTimeout(timeoutId);
   }
-  if (!response.ok) throw new Error(`Visitor count request failed: ${response.status}`);
-  const payload = await response.json() as { total?: number };
   if (typeof payload.total !== "number" || !Number.isFinite(payload.total)) throw new Error("Invalid visitor count");
   total.value = payload.total;
   if (shouldRegister) {

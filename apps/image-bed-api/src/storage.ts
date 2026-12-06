@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { access, mkdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { buildMarkdownImage, buildPublicImageUrl, type ImageVariantKind } from "@woodfish-nest/shared";
@@ -43,10 +43,51 @@ export interface UploadableFile {
   displayName?: string;
 }
 
-export async function storeUploadedFile(
-  env: AppEnv,
-  input: UploadableFile,
-): Promise<StoredImageResult> {
+export interface PreparedUpload {
+  displayName: string;
+  rawBytes: Buffer;
+  detectedMime: string;
+  hash: string;
+  now: Date;
+  year: string;
+  month: string;
+  contentKey: string;
+  width: number;
+  height: number;
+}
+
+export class KeyedAsyncLock {
+  private readonly tails = new Map<string, Promise<void>>();
+
+  public get size() {
+    return this.tails.size;
+  }
+
+  public async run<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.tails.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const nextTail = previous.then(
+      () => current,
+      () => current,
+    );
+    this.tails.set(key, nextTail);
+
+    try {
+      await previous;
+      return await task();
+    } finally {
+      release();
+      if (this.tails.get(key) === nextTail) {
+        this.tails.delete(key);
+      }
+    }
+  }
+}
+
+export async function prepareUploadedFile(input: UploadableFile): Promise<PreparedUpload> {
   const { file } = input;
   const displayName = sanitizeDisplayName(input.displayName || file.name || "upload");
   const rawBytes = Buffer.from(await file.arrayBuffer());
@@ -59,12 +100,34 @@ export async function storeUploadedFile(
     throw new Error("UPLOAD_UNSUPPORTED_TYPE");
   }
 
+  const metadata = await sharp(rawBytes, { animated: detectedMime === "image/gif" }).metadata();
   const hash = crypto.createHash("sha256").update(rawBytes).digest("hex");
-  const id = `img_${nanoid(12)}`;
   const now = new Date();
-  const createdAt = now.toISOString();
   const year = String(now.getUTCFullYear());
   const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+
+  return {
+    displayName,
+    rawBytes,
+    detectedMime,
+    hash,
+    now,
+    year,
+    month,
+    contentKey: `${year}/${month}/${hash}`,
+    width: metadata.width ?? 0,
+    height: metadata.height ?? 0,
+  };
+}
+
+export async function storeUploadedFile(
+  env: AppEnv,
+  input: UploadableFile | PreparedUpload,
+): Promise<StoredImageResult> {
+  const prepared = "contentKey" in input ? input : await prepareUploadedFile(input);
+  const { displayName, rawBytes, detectedMime, hash, now, year, month, width, height } = prepared;
+  const id = `img_${nanoid(12)}`;
+  const createdAt = now.toISOString();
 
   const createdAbsPaths: string[] = [];
   const originalExt = mimeToExt(detectedMime);
@@ -73,17 +136,6 @@ export async function storeUploadedFile(
   await writeContentAddressedFile(originalAbsPath, rawBytes, createdAbsPaths);
 
   const variants: StoredImageVariant[] = [];
-  const sharpInput = sharp(rawBytes, { animated: detectedMime === "image/gif" });
-  let metadata: sharp.Metadata;
-  try {
-    metadata = await sharpInput.metadata();
-  } catch (error) {
-    await removeCreatedFiles(createdAbsPaths);
-    throw error;
-  }
-  const width = metadata.width ?? 0;
-  const height = metadata.height ?? 0;
-
   const originalUrl = buildPublicImageUrl(env.publicBaseUrl, originalRelativePath);
   variants.push({
     kind: "original",
@@ -168,15 +220,41 @@ export function sanitizeDisplayName(input: string) {
 }
 
 async function writeContentAddressedFile(absPath: string, data: Buffer, createdAbsPaths: string[]) {
-  try {
-    await access(absPath);
-    return;
-  } catch {
-    // Only track files created by this call so a rollback never removes pre-existing content.
-  }
   await mkdir(path.dirname(absPath), { recursive: true });
-  await writeFile(absPath, data);
-  createdAbsPaths.push(absPath);
+  const tmpPath = `${absPath}.tmp-${process.pid}-${nanoid(8)}`;
+  let linkedOrCreated = false;
+
+  try {
+    await writeFile(tmpPath, data);
+    try {
+      await link(tmpPath, absPath);
+      linkedOrCreated = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "EEXIST") {
+        return;
+      }
+      if (code === "EPERM" || code === "ENOTSUP" || code === "EXDEV" || code === "EACCES") {
+        try {
+          await writeFile(absPath, data, { flag: "wx" });
+          linkedOrCreated = true;
+        } catch (fallbackError) {
+          if ((fallbackError as NodeJS.ErrnoException | undefined)?.code === "EEXIST") {
+            return;
+          }
+          throw fallbackError;
+        }
+      } else {
+        throw error;
+      }
+    }
+  } finally {
+    await rm(tmpPath, { force: true });
+  }
+
+  if (linkedOrCreated) {
+    createdAbsPaths.push(absPath);
+  }
 }
 
 async function removeCreatedFiles(absPaths: string[]) {
@@ -187,7 +265,7 @@ export function resolveUnderRoot(root: string, relativePath: string) {
   const finalPath = path.resolve(root, relativePath);
   const normalizedRoot = path.resolve(root);
   const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : `${normalizedRoot}${path.sep}`;
-  if (finalPath !== normalizedRoot && !finalPath.startsWith(prefix)) {
+  if (!finalPath.startsWith(prefix)) {
     throw new Error("UPLOAD_INVALID_PATH");
   }
   return finalPath;

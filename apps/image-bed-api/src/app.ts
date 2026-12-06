@@ -34,7 +34,7 @@ import pino from "pino";
 import { ensureScope, hashInviteCode, hashToken, parseScopes, resolveAuthContext, type AuthContext } from "./auth.js";
 import type { AppEnv } from "./env.js";
 import { InMemoryRateLimiter } from "./rate-limit.js";
-import { resolveUnderRoot, storeUploadedFile } from "./storage.js";
+import { KeyedAsyncLock, prepareUploadedFile, resolveUnderRoot, storeUploadedFile } from "./storage.js";
 
 type Bindings = {
   Variables: {
@@ -72,6 +72,7 @@ export function createApp(options: CreateAppOptions) {
       level: options.env.nodeEnv === "production" ? "info" : "debug",
     });
   const rateLimiter = new InMemoryRateLimiter();
+  const uploadContentLock = new KeyedAsyncLock();
 
   app.use("*", async (c, next) => {
     c.set("db", options.db);
@@ -806,9 +807,9 @@ export function createApp(options: CreateAppOptions) {
     const rawSource = formData.get("source");
     const source = normalizeImageSource(rawSource) ?? "api";
 
-    let stored;
+    let prepared;
     try {
-      stored = await storeUploadedFile(c.get("env"), { file });
+      prepared = await prepareUploadedFile({ file });
     } catch (error) {
       if (error instanceof Error && error.message === "UPLOAD_UNSUPPORTED_TYPE") {
         return jsonError(c, 415, "UPLOAD_UNSUPPORTED_TYPE", "Unsupported image MIME.");
@@ -818,78 +819,99 @@ export function createApp(options: CreateAppOptions) {
     }
 
     const db = c.get("db");
-    try {
-      const tx = db.transaction(() => {
-        db.prepare(
-          `
-            INSERT INTO images (
-              id, owner_user_id, display_name, alt_text, source, hash,
-              original_mime, original_ext, width, height, size_bytes, default_variant, created_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-          `,
-        ).run(
-          stored.id,
-          auth.context.user.id,
-          stored.displayName,
-          null,
-          source,
-          stored.hash,
-          stored.mime,
-          stored.originalExt,
-          stored.width,
-          stored.height,
-          stored.sizeBytes,
-          stored.defaultVariant,
-          stored.createdAt,
-        );
+    const lockedResult = await uploadContentLock.run(prepared.contentKey, async () => {
+      let stored;
+      try {
+        stored = await storeUploadedFile(c.get("env"), prepared);
+      } catch (error) {
+        if (error instanceof Error && error.message === "UPLOAD_UNSUPPORTED_TYPE") {
+          return { ok: false as const, response: jsonError(c, 415, "UPLOAD_UNSUPPORTED_TYPE", "Unsupported image MIME.") };
+        }
+        c.get("logger").error({ error, requestId: c.get("requestId") }, "image processing failed");
+        return { ok: false as const, response: jsonError(c, 500, "UPLOAD_PROCESSING_FAILED", "Failed to process image.") };
+      }
 
-        const insertVariant = db.prepare(
-          `
-            INSERT INTO image_variants (
-              id, image_id, kind, mime, relative_path, public_url, width, height, size_bytes, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
-        );
-
-        for (const variant of stored.variants) {
-          insertVariant.run(
-            `${stored.id}_${variant.kind}`,
+      try {
+        const tx = db.transaction(() => {
+          db.prepare(
+            `
+              INSERT INTO images (
+                id, owner_user_id, display_name, alt_text, source, hash,
+                original_mime, original_ext, width, height, size_bytes, default_variant, created_at, deleted_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            `,
+          ).run(
             stored.id,
-            variant.kind,
-            variant.mime,
-            variant.relativePath,
-            variant.publicUrl,
-            variant.width,
-            variant.height,
-            variant.sizeBytes,
+            auth.context.user.id,
+            stored.displayName,
+            null,
+            source,
+            stored.hash,
+            stored.mime,
+            stored.originalExt,
+            stored.width,
+            stored.height,
+            stored.sizeBytes,
+            stored.defaultVariant,
             stored.createdAt,
           );
-        }
 
-        writeAuditLog(db, {
-          action: "image.upload",
-          actorUserId: auth.context.user.id,
-          ip: readClientIp(c.req.header("x-forwarded-for"), c.req.header("x-real-ip")),
-          metadata: {
-            mime: stored.mime,
-            sizeBytes: stored.sizeBytes,
-          },
-          targetId: stored.id,
-          targetType: "image",
-          tokenId: auth.context.tokenId,
-          userAgent: c.req.header("user-agent") ?? null,
+          const insertVariant = db.prepare(
+            `
+              INSERT INTO image_variants (
+                id, image_id, kind, mime, relative_path, public_url, width, height, size_bytes, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `,
+          );
+
+          for (const variant of stored.variants) {
+            insertVariant.run(
+              `${stored.id}_${variant.kind}`,
+              stored.id,
+              variant.kind,
+              variant.mime,
+              variant.relativePath,
+              variant.publicUrl,
+              variant.width,
+              variant.height,
+              variant.sizeBytes,
+              stored.createdAt,
+            );
+          }
+
+          writeAuditLog(db, {
+            action: "image.upload",
+            actorUserId: auth.context.user.id,
+            ip: readClientIp(c.req.header("x-forwarded-for"), c.req.header("x-real-ip")),
+            metadata: {
+              mime: stored.mime,
+              sizeBytes: stored.sizeBytes,
+            },
+            targetId: stored.id,
+            targetType: "image",
+            tokenId: auth.context.tokenId,
+            userAgent: c.req.header("user-agent") ?? null,
+          });
         });
-      });
-      tx();
-    } catch (error) {
-      await cleanupStoredFiles(
-        db,
-        c.get("env"),
-        stored.variants.map((variant) => variant.relativePath),
-      );
-      c.get("logger").error({ error, requestId: c.get("requestId") }, "db write failed");
-      return jsonError(c, 500, "INTERNAL_ERROR", "Failed to save image metadata.");
+        tx();
+      } catch (error) {
+        await cleanupStoredFiles(
+          db,
+          c.get("env"),
+          stored.variants.map((variant) => variant.relativePath),
+        );
+        c.get("logger").error({ error, requestId: c.get("requestId") }, "db write failed");
+        return { ok: false as const, response: jsonError(c, 500, "INTERNAL_ERROR", "Failed to save image metadata.") };
+      }
+
+      return { ok: true as const, stored };
+    });
+
+    if (!lockedResult.ok) {
+      return lockedResult.response;
     }
+
+    const { stored } = lockedResult;
 
     const payload: UploadImageResponse = {
       createdAt: stored.createdAt,
@@ -1283,17 +1305,23 @@ function parseBoundedInt(raw: string | undefined, fallback: number, min: number,
 }
 
 async function cleanupStoredFiles(db: Database.Database, env: AppEnv, relativePaths: string[]) {
-  const hasVariantRef = db.prepare("SELECT 1 FROM image_variants WHERE relative_path = ? LIMIT 1").pluck();
+  let hasVariantRef: Database.Statement<[string], unknown>;
+  try {
+    hasVariantRef = db.prepare("SELECT 1 FROM image_variants WHERE relative_path = ? LIMIT 1").pluck();
+  } catch {
+    return;
+  }
+
   await Promise.all(
     relativePaths.map(async (relativePath) => {
-      if (hasVariantRef.get(relativePath)) {
-        return;
-      }
       try {
+        if (hasVariantRef.get(relativePath)) {
+          return;
+        }
         const fullPath = resolveUnderRoot(env.imageRoot, relativePath);
         await rm(fullPath, { force: true });
       } catch {
-        // Ignore invalid paths during best-effort cleanup.
+        // Ignore DB/path errors during fail-safe rollback cleanup so the primary error is preserved.
       }
     }),
   );
