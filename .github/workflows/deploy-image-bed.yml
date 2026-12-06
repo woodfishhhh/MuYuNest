@@ -14,6 +14,7 @@ on:
       - ".npmrc"
       - "patches/**"
       - "deploy/configure-blog-ssh.sh"
+      - "deploy/retry-ssh.sh"
       - "deploy/blog-host-key.pub"
       - "deploy/image-bed/**"
   workflow_dispatch:
@@ -26,15 +27,15 @@ defaults:
   run:
     shell: bash
 
-concurrency:
-  group: image-bed-deploy
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  build:
+    name: Verify, build, and push image
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    concurrency:
+      group: image-bed-build-${{ github.ref }}
+      cancel-in-progress: false
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -62,6 +63,15 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > REVISION
           find . -type f ! -path ./release.manifest.sha256 -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > release.manifest.sha256
 
+      - name: Upload image-bed web dist artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-bed-web-dist
+          path: apps/image-bed-web/dist
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
       - name: Configure runner-only GHCR push auth
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -86,6 +96,37 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  deploy:
+    name: Deploy to VPS
+    if: github.ref == 'refs/heads/main'
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    concurrency:
+      group: prod-vps-deploy
+      cancel-in-progress: false
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download image-bed web dist artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: image-bed-web-dist
+          path: apps/image-bed-web/dist
+
+      - name: Verify web dist artifact
+        run: |
+          test -f apps/image-bed-web/dist/index.html
+          test -d apps/image-bed-web/dist/assets
+          test -f apps/image-bed-web/dist/REVISION
+          test "$(cat apps/image-bed-web/dist/REVISION)" = "$GITHUB_SHA"
+          (cd apps/image-bed-web/dist && sha256sum --strict --check --quiet release.manifest.sha256)
+
       - name: Configure SSH with pinned host key
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -93,38 +134,65 @@ jobs:
         run: bash deploy/configure-blog-ssh.sh
 
       - name: Upload release to the restricted inbox
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           SSH_DEST: imgbed-deploy@${{ secrets.SSH_HOST }}
         run: |
-          rsync -rtz --delete --timeout=120 apps/image-bed-web/dist/ "$SSH_DEST:web/"
+          bash deploy/retry-ssh.sh --attempts 6 --base-delay 15 --max-delay 180 --jitter 10 -- \
+            timeout 600s rsync -rtz --delete --timeout=120 apps/image-bed-web/dist/ "$SSH_DEST:web/"
+          sleep 2
           printf '%s %s.%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/READY"
-          rsync --timeout=60 "$RUNNER_TEMP/READY" "$SSH_DEST:READY"
+          bash deploy/retry-ssh.sh --attempts 6 --base-delay 15 --max-delay 180 --jitter 10 -- \
+            timeout 120s rsync --timeout=60 "$RUNNER_TEMP/READY" "$SSH_DEST:READY"
 
       - name: Verify activation and live revisions
-        timeout-minutes: 31
+        timeout-minutes: 48
         run: |
           base=https://img.woodfish.site
           release="$GITHUB_SHA $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
           status=""
-          # The first cold pull on the VPS took 22 minutes before the API restarted.
-          deadline=$((SECONDS + 1800))
+          last_status_note="not yet queried"
+          poll_interval=10
+          # Cross-border mirror pulls (up to 1200s) plus ghcr.io fallback can exceed 30 minutes.
+          max_wait=2700
+          start_ts=$SECONDS
+          deadline=$((start_ts + max_wait))
+          next_diag_at=$((start_ts + 60))
+
+          log_remote_progress() {
+            local elapsed=$((SECONDS - start_ts))
+            local admin_rev api_health
+            admin_rev=$(curl -fsS --max-time 10 "$base/admin/REVISION" 2>/dev/null || printf 'unavailable')
+            api_health=$(curl -fsS --max-time 10 "$base/api/health" 2>/dev/null | jq -c '{service, db, revision}' 2>/dev/null || printf 'unavailable')
+            echo "[${elapsed}s/${max_wait}s] waiting for ${release}; DEPLOY_STATUS=${last_status_note}; live admin=${admin_rev}; api=${api_health}"
+          }
+
           while (( SECONDS < deadline )); do
-            if status=$(curl -fsS --max-time 5 "$base/admin/DEPLOY_STATUS?run=$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"); then
+            if status=$(curl -fsS --max-time 10 "$base/admin/DEPLOY_STATUS?run=$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" 2>/dev/null); then
+              last_status_note="$status"
               case "$status" in
                 "$release ok") break ;;
                 "$release "*) echo "Host activation failed: $status" >&2; exit 1 ;;
               esac
+            else
+              last_status_note="request failed (status endpoint unavailable or timed out)"
             fi
-            sleep 3
+            if (( SECONDS >= next_diag_at )); then
+              log_remote_progress
+              next_diag_at=$((SECONDS + 60))
+            fi
+            sleep "$poll_interval"
           done
+
           if [ "$status" != "$release ok" ]; then
-            echo 'Host did not confirm activation; check journalctl -u image-bed-activate' >&2
+            log_remote_progress >&2
+            echo 'Host did not confirm activation within 45 minutes; check journalctl -u image-bed-activate' >&2
             exit 1
           fi
-          html=$(curl -fsS --max-time 10 "$base/admin/")
+
+          html=$(curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/admin/")
           grep -Fq '<title>Muyu Admin</title>' <<< "$html"
           grep -Fq '/admin/assets/' <<< "$html"
-          test "$(curl -fsS --max-time 10 "$base/admin/REVISION?sha=$GITHUB_SHA")" = "$GITHUB_SHA"
-          curl -fsS --max-time 10 "$base/api/health?sha=$GITHUB_SHA" |
+          test "$(curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/admin/REVISION?sha=$GITHUB_SHA")" = "$GITHUB_SHA"
+          curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/api/health?sha=$GITHUB_SHA" |
             jq -e --arg sha "$GITHUB_SHA" '.db == "ok" and .service == "ok" and .revision == $sha'

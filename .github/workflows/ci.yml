@@ -93,7 +93,9 @@ jobs:
         uses: pnpm/action-setup@v6
 
       - name: Verify deployment SSH configuration
-        run: bash deploy/test-configure-blog-ssh.sh
+        run: |
+          bash deploy/test-configure-blog-ssh.sh
+          bash deploy/test-retry-ssh.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -180,6 +182,9 @@ jobs:
     needs: [contract, api, verify-and-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:
+      group: prod-vps-deploy
+      cancel-in-progress: false
     env:
       VITE_BASE_PATH: /
       DEPLOY_URL: https://blog.woodfish.site/
@@ -223,21 +228,8 @@ jobs:
         env:
           SSH_DEST: blog-deploy@${{ secrets.SSH_HOST }}
         run: |
-          retry() {
-            local attempt=1 delay=8
-            until "$@"; do
-              local exit_code=$?
-              if [ "$attempt" -ge 5 ]; then
-                return "$exit_code"
-              fi
-              echo "Command failed with exit code ${exit_code}; retrying in ${delay}s (${attempt}/5)" >&2
-              sleep "$delay"
-              attempt=$((attempt + 1))
-              delay=$((delay * 2))
-            done
-          }
-
-          retry timeout 900s rsync \
+          bash deploy/retry-ssh.sh --attempts 6 --base-delay 15 --max-delay 180 --jitter 10 -- \
+            timeout 900s rsync \
             --recursive \
             --times \
             --no-owner \
@@ -253,8 +245,10 @@ jobs:
             apps/blog/dist/ \
             "$SSH_DEST:release/"
 
+          sleep 2
           printf '%s\n' "$RELEASE_SHA" > "$RUNNER_TEMP/READY"
-          retry timeout 120s rsync --timeout=60 "$RUNNER_TEMP/READY" "$SSH_DEST:READY"
+          bash deploy/retry-ssh.sh --attempts 6 --base-delay 15 --max-delay 180 --jitter 10 -- \
+            timeout 120s rsync --timeout=60 "$RUNNER_TEMP/READY" "$SSH_DEST:READY"
 
       - name: Smoke test live site
         run: |
@@ -268,7 +262,7 @@ jobs:
             echo "Host did not activate $RELEASE_SHA (live: ${revision:-nothing}). Check: journalctl -u blog-activate" >&2
             exit 1
           fi
-          html="$(curl -fsSL "$DEPLOY_URL")"
+          html="$(curl -fsSL --max-time 20 --retry 3 --retry-delay 3 "$DEPLOY_URL")"
           printf '%s' "$html" | grep -q "${VITE_BASE_PATH}assets/"
           if [ "$VITE_BASE_PATH" != "/" ] && printf '%s' "$html" | grep -q '"/assets/'; then
             echo "Live HTML still contains root-scoped /assets refs" >&2

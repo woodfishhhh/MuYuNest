@@ -17,6 +17,9 @@ grep -qx 'stricthostkeychecking true' "$test_dir/effective-config"
 grep -qx 'identitiesonly yes' "$test_dir/effective-config"
 grep -qx 'batchmode yes' "$test_dir/effective-config"
 grep -qx 'connectionattempts 1' "$test_dir/effective-config"
+grep -qx 'connecttimeout 30' "$test_dir/effective-config"
+grep -qx 'serveraliveinterval 15' "$test_dir/effective-config"
+grep -qx 'serveralivecountmax 6' "$test_dir/effective-config"
 
 if SSH_HOST='' bash "$script_dir/configure-blog-ssh.sh" 2>/dev/null; then
   echo 'Missing host was accepted' >&2; exit 1

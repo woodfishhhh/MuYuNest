@@ -10,6 +10,9 @@ jobs:
   diagnose:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: prod-vps-deploy
+      cancel-in-progress: false
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
@@ -28,4 +31,4 @@ jobs:
           SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
         run: |
           : "${SSH_USERNAME:?SSH_USERNAME is required}"
-          timeout 30s ssh -T "$SSH_USERNAME@$SSH_HOST" "echo 'SSH OK'"
+          timeout 45s ssh -T "$SSH_USERNAME@$SSH_HOST" "echo 'SSH OK'"

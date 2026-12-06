@@ -25,9 +25,9 @@ Host $SSH_HOST
   UserKnownHostsFile "$ssh_dir/known_hosts"
   StrictHostKeyChecking yes
   BatchMode yes
-  ConnectTimeout 20
+  ConnectTimeout 30
   ConnectionAttempts 1
   ServerAliveInterval 15
-  ServerAliveCountMax 4
+  ServerAliveCountMax 6
 EOF
 chmod 600 "$ssh_dir/id_rsa" "$ssh_dir/known_hosts" "$ssh_dir/config"
