@@ -13,794 +13,248 @@ const CONTENT_ASSET_DIR = "content-assets";
 const MAX_REMOTE_REDIRECTS = 5;
 const MAX_REMOTE_ASSET_BYTES = 20 * 1024 * 1024;
 const MAX_REMOTE_DOWNLOAD_ATTEMPTS = 3;
-const INSECURE_TLS_HOSTS = new Set([
-  "www.woodfishhhh.xyz",
-  "woodfishhhh.xyz",
-  "www.woodfish.site",
-  "woodfish.site",
-  "img.woodfish.site",
-]);
-const LOCAL_MIRROR_HOSTS = new Set([
-  "www.woodfishhhh.xyz",
-  "woodfishhhh.xyz",
-  "www.woodfish.site",
-  "woodfish.site",
-  "img.woodfish.site",
-]);
+const OWNED_ASSET_HOSTS = new Set(["www.woodfishhhh.xyz", "woodfishhhh.xyz", "www.woodfish.site", "woodfish.site", "img.woodfish.site"]);
 const LOCAL_MIRROR_ENV = "VUECUBEBLOG_LOCAL_ASSET_MIRROR_DIRS";
 const DEFAULT_LOCAL_MIRROR_RELATIVE_DIRS = [
-  "public/content",
-  "../Blog/public/images",
-  "../Blog/images",
-  "../Blog/source/images",
-  "../3Dblog/public/images",
-  "../3Dblog/public/content",
-  "../3Dblog/.netlify/static/content",
-  "../3Dblog/content/source/blog/source/images",
+  "public/content", "../Blog/public/images", "../Blog/images", "../Blog/source/images",
+  "../3Dblog/public/images", "../3Dblog/public/content", "../3Dblog/.netlify/static/content", "../3Dblog/content/source/blog/source/images",
 ];
-const insecureHttpsAgent = new https.Agent({ rejectUnauthorized: false });
-let localMirrorAssetIndexPromise: Promise<Map<string, string[]>> | null = null;
-let localMirrorAssetIndexKey = "";
-const codeRangeParser = new MarkdownIt({
-  breaks: false,
-  html: true,
-  linkify: false,
-  typographer: false,
-});
-
-type RemoteAssetDownload = {
-  bytes: Buffer;
-  contentType: string;
-  finalUrl: string;
+const CONTENT_TYPE_EXTENSIONS: Record<string, string> = {
+  "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp",
+  "image/gif": ".gif", "image/svg+xml": ".svg", "image/avif": ".avif",
 };
 
-export interface LegacySlugSource {
-  slug: string;
-  title: string;
-  date: string;
-  rawMarkdown: string;
+const insecureHttpsAgent = new https.Agent({ rejectUnauthorized: false });
+const codeRangeParser = new MarkdownIt({ breaks: false, html: true, linkify: false, typographer: false });
+const remoteDirIndexCache = new Map<string, Promise<Map<string, string>>>();
+let localMirrorAssetIndexPromise: Promise<Map<string, string[]>> | null = null;
+let localMirrorAssetIndexKey = "";
+
+type RemoteAssetDownload = { bytes: Buffer; contentType: string; finalUrl: string };
+export interface LegacySlugSource { slug: string; title: string; date: string; rawMarkdown: string; }
+export interface CanonicalSlugOptions { title: string; date: string; rawMarkdown: string; sourceRelativePath: string; preferredSlug?: string; legacyIndex: ReadonlyMap<string, string>; }
+export interface CanonicalSlugResult { canonicalSlug: string; aliases: string[]; }
+export interface RewriteMarkdownAssetOptions { sourceFilePath: string; canonicalSlug: string; publicDir: string; siteBasePath?: string; sourceProjectRoot?: string; reuseGeneratedAssets?: boolean; }
+export interface RewriteMarkdownAssetResult { markdown: string; warnings: string[]; }
+export interface ResolveAssetReferenceOptions { sourceFilePath: string; publicDir: string; siteBasePath?: string; canonicalSlug?: string; sourceProjectRoot?: string; reuseGeneratedAssets?: boolean; }
+
+const sha1 = (value: string) => createHash("sha1").update(value).digest("hex");
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const uniqueStrings = (values: readonly string[]) => Array.from(new Set(values.filter((v) => v.trim().length > 0)));
+const slugifyAsciiStem = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/-{2,}/g, "-");
+const shouldSkipAssetReference = (ref: string) => /^(?:\/\/|data:|mailto:|tel:|#)/.test(ref);
+const safeDecode = (ref: string) => { try { return decodeURIComponent(ref); } catch { return ref; } };
+const fileExists = async (filePath: string) => { try { return (await stat(filePath)).isFile(); } catch { return false; } };
+const isRemoteAssetReference = (ref: string) => { try { const p = new URL(ref).protocol; return p === "http:" || p === "https:"; } catch { return false; } };
+
+export function normalizeMarkdownBody(rawMarkdown: string, title: string): string {
+  const body = matter(rawMarkdown).content.trimStart();
+  const match = body.match(/^#\s+(.+?)\r?\n+/);
+  return match && match[1]!.trim() === title.trim() ? body.slice(match[0].length).trim() : body.trim();
 }
 
-export interface CanonicalSlugOptions {
-  title: string;
-  date: string;
-  rawMarkdown: string;
-  sourceRelativePath: string;
-  preferredSlug?: string;
-  legacyIndex: ReadonlyMap<string, string>;
-}
-
-export interface CanonicalSlugResult {
-  canonicalSlug: string;
-  aliases: string[];
-}
-
-export interface RewriteMarkdownAssetOptions {
-  sourceFilePath: string;
-  canonicalSlug: string;
-  publicDir: string;
-  siteBasePath?: string;
-  sourceProjectRoot?: string;
-  reuseGeneratedAssets?: boolean;
-}
-
-export interface RewriteMarkdownAssetResult {
-  markdown: string;
-  warnings: string[];
-}
-
-export interface ResolveAssetReferenceOptions {
-  sourceFilePath: string;
-  publicDir: string;
-  siteBasePath?: string;
-  canonicalSlug?: string;
-  sourceProjectRoot?: string;
-  reuseGeneratedAssets?: boolean;
-}
+const buildContentFingerprint = (title: string, date: string, rawMarkdown: string) =>
+  sha1(`${title}\n${date}\n${normalizeMarkdownBody(rawMarkdown, title)}`);
 
 export function buildLegacySlugIndex(entries: readonly LegacySlugSource[]): Map<string, string> {
   const index = new Map<string, string>();
-
-  for (const entry of entries) {
-    index.set(buildContentFingerprint(entry.title, entry.date, entry.rawMarkdown), entry.slug);
-  }
-
+  for (const e of entries) index.set(buildContentFingerprint(e.title, e.date, e.rawMarkdown), e.slug);
   return index;
 }
 
 export function resolveCanonicalSlug(options: CanonicalSlugOptions): CanonicalSlugResult {
-  const fingerprint = buildContentFingerprint(options.title, options.date, options.rawMarkdown);
-  const legacySlug = options.legacyIndex.get(fingerprint);
+  const legacySlug = options.legacyIndex.get(buildContentFingerprint(options.title, options.date, options.rawMarkdown));
   const portablePath = options.sourceRelativePath.replace(/\\/g, "/");
   const sourceStem = path.posix.basename(portablePath, path.posix.extname(portablePath));
-
   const preferredSlug = options.preferredSlug?.trim();
 
   if (preferredSlug) {
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(preferredSlug)) {
-      throw new Error(`Invalid preferred slug: ${preferredSlug}`);
-    }
-
-    return {
-      canonicalSlug: preferredSlug,
-      aliases: uniqueStrings([sourceStem, legacySlug ?? ""]),
-    };
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(preferredSlug)) throw new Error(`Invalid preferred slug: ${preferredSlug}`);
+    return { canonicalSlug: preferredSlug, aliases: uniqueStrings([sourceStem, legacySlug ?? ""]) };
   }
-
-  if (legacySlug) {
-    return {
-      canonicalSlug: legacySlug,
-      aliases: uniqueStrings([sourceStem]),
-    };
-  }
+  if (legacySlug) return { canonicalSlug: legacySlug, aliases: uniqueStrings([sourceStem]) };
 
   const asciiStem = slugifyAsciiStem(sourceStem) || slugifyAsciiStem(options.title) || "post";
-  // Published docs navigation was authored with Windows-generated URLs. Keep
-  // those canonical IDs on every OS and retain old Linux builds as aliases.
   const shortHash = sha1(portablePath.replace(/\//g, "\\")).slice(0, 8);
   const posixSlug = `${asciiStem}-${sha1(portablePath).slice(0, 8)}`;
-
-  return {
-    canonicalSlug: `${asciiStem}-${shortHash}`,
-    aliases: uniqueStrings([sourceStem, posixSlug]),
-  };
-}
-
-export function normalizeMarkdownBody(rawMarkdown: string, title: string): string {
-  const parsed = matter(rawMarkdown);
-  const body = parsed.content.trimStart();
-  const match = body.match(/^#\s+(.+?)\r?\n+/);
-
-  if (!match) {
-    return body.trim();
-  }
-
-  if (match[1].trim() !== title.trim()) {
-    return body.trim();
-  }
-
-  return body.slice(match[0].length).trim();
-}
-
-export async function rewriteMarkdownAssetPaths(
-  markdown: string,
-  options: RewriteMarkdownAssetOptions,
-): Promise<RewriteMarkdownAssetResult> {
-  const warnings: string[] = [];
-  let nextMarkdown = markdown;
-
-  const markdownImageMatches = markdown.includes("![")
-    ? Array.from(markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g))
-    : [];
-  const originalFenceRanges = markdownImageMatches.length > 0 ? findCodeBlockRanges(markdown) : [];
-
-  for (const match of markdownImageMatches) {
-    if (isOffsetInRanges(match.index ?? -1, originalFenceRanges)) {
-      continue;
-    }
-
-    const rawReference = match[1];
-    const matchedExpression = match[0];
-    const originalReference = rawReference.trim();
-
-    if (shouldSkipAssetReference(originalReference)) {
-      continue;
-    }
-
-    const rewrittenUrl = await resolveAssetReference(originalReference, options);
-
-    if (!rewrittenUrl) {
-      if (shouldRemoveUnresolvedLocalAsset(originalReference)) {
-        throw new Error(formatMissingLocalAssetError(originalReference, options));
-      }
-
-      warnings.push(`Failed to localize remote asset: ${originalReference}`);
-      continue;
-    }
-
-    nextMarkdown = replaceMarkdownImageReference(
-      nextMarkdown,
-      matchedExpression,
-      rawReference,
-      originalReference,
-      rewrittenUrl,
-    );
-  }
-
-  const htmlImageMatches = /<img\b/i.test(nextMarkdown)
-    ? Array.from(nextMarkdown.matchAll(/<img\b[^>]*?\bsrc=(["'])([^"']+)\1[^>]*>/gi))
-    : [];
-  const nextFenceRanges = htmlImageMatches.length > 0 ? findCodeBlockRanges(nextMarkdown) : [];
-
-  for (const match of htmlImageMatches) {
-    if (isOffsetInRanges(match.index ?? -1, nextFenceRanges)) {
-      continue;
-    }
-
-    const matchedExpression = match[0];
-    const originalReference = match[2]?.trim() ?? "";
-
-    if (shouldSkipAssetReference(originalReference)) {
-      continue;
-    }
-
-    const rewrittenUrl = await resolveAssetReference(originalReference, options);
-    if (!rewrittenUrl) {
-      if (shouldRemoveUnresolvedLocalAsset(originalReference)) {
-        throw new Error(formatMissingLocalAssetError(originalReference, options));
-      }
-
-      warnings.push(`Failed to localize remote asset: ${originalReference}`);
-      continue;
-    }
-
-    nextMarkdown = replaceHtmlImageReference(
-      nextMarkdown,
-      matchedExpression,
-      originalReference,
-      rewrittenUrl,
-    );
-  }
-
-  return {
-    markdown: nextMarkdown,
-    warnings,
-  };
-}
-
-export async function resolveAssetReference(
-  reference: string,
-  options: ResolveAssetReferenceOptions,
-): Promise<string | null> {
-  const originalReference = reference.trim();
-
-  if (!originalReference || shouldSkipAssetReference(originalReference)) {
-    return null;
-  }
-
-  const sourceDir = path.dirname(options.sourceFilePath);
-
-  if (isRemoteAssetReference(originalReference)) {
-    return localizeRemoteAsset(
-      originalReference,
-      options.publicDir,
-      options.siteBasePath,
-      options.sourceProjectRoot,
-      options.reuseGeneratedAssets,
-    );
-  }
-
-  if (originalReference.startsWith("/")) {
-    const projectRootedPath = resolveProjectRootAssetPath(
-      originalReference,
-      options.sourceProjectRoot,
-    );
-    if (projectRootedPath && (await fileExists(projectRootedPath))) {
-      if (options.canonicalSlug) {
-        return copyRelativeAsset(
-          projectRootedPath,
-          originalReference,
-          options.publicDir,
-          options.canonicalSlug,
-          options.siteBasePath,
-          options.reuseGeneratedAssets,
-        );
-      }
-
-      return copyAbsoluteAsset(
-        projectRootedPath,
-        options.publicDir,
-        options.siteBasePath,
-        options.reuseGeneratedAssets,
-      );
-    }
-
-    const rootedAbsolutePath = path.resolve(sourceDir, originalReference);
-    if (await fileExists(rootedAbsolutePath)) {
-      return copyAbsoluteAsset(
-        rootedAbsolutePath,
-        options.publicDir,
-        options.siteBasePath,
-        options.reuseGeneratedAssets,
-      );
-    }
-
-    return toSitePublicUrl(originalReference, options.siteBasePath);
-  }
-
-  const resolvedPath = path.isAbsolute(originalReference)
-    ? originalReference
-    : path.resolve(sourceDir, originalReference);
-
-  if (!(await fileExists(resolvedPath))) {
-    const sharedMyblogAssetPath = resolveSharedMyblogAssetPath(
-      originalReference,
-      options.sourceProjectRoot,
-    );
-    if (
-      sharedMyblogAssetPath &&
-      (await fileExists(sharedMyblogAssetPath)) &&
-      options.canonicalSlug
-    ) {
-      return copyRelativeAsset(
-        sharedMyblogAssetPath,
-        originalReference,
-        options.publicDir,
-        options.canonicalSlug,
-        options.siteBasePath,
-        options.reuseGeneratedAssets,
-      );
-    }
-
-    return localizeMissingLocalAsset(originalReference, options);
-  }
-
-  if (path.isAbsolute(originalReference)) {
-    return copyAbsoluteAsset(
-      resolvedPath,
-      options.publicDir,
-      options.siteBasePath,
-      options.reuseGeneratedAssets,
-    );
-  }
-
-  if (!options.canonicalSlug) {
-    // Site metadata (for example friend avatars) has no article slug.
-    return copyAbsoluteAsset(
-      resolvedPath,
-      options.publicDir,
-      options.siteBasePath,
-      options.reuseGeneratedAssets,
-    );
-  }
-
-  return copyRelativeAsset(
-    resolvedPath,
-    originalReference,
-    options.publicDir,
-    options.canonicalSlug,
-    options.siteBasePath,
-    options.reuseGeneratedAssets,
-  );
-}
-
-async function localizeMissingLocalAsset(reference: string, options: ResolveAssetReferenceOptions) {
-  if (options.reuseGeneratedAssets && options.canonicalSlug) {
-    const reusedAsset = await reuseExistingContentAsset(
-      reference,
-      options.publicDir,
-      options.siteBasePath,
-    );
-    if (reusedAsset) {
-      return reusedAsset;
-    }
-  }
-
-  const mirrorSourcePath = await resolveLocalMirrorSource(reference, options.sourceProjectRoot);
-  if (mirrorSourcePath && (isLegacyAbsoluteAssetReference(reference) || !options.canonicalSlug)) {
-    return copyAbsoluteAsset(
-      mirrorSourcePath,
-      options.publicDir,
-      options.siteBasePath,
-      options.reuseGeneratedAssets,
-    );
-  }
-
-  if (mirrorSourcePath && options.canonicalSlug) {
-    return copyRelativeAsset(
-      mirrorSourcePath,
-      reference,
-      options.publicDir,
-      options.canonicalSlug,
-      options.siteBasePath,
-      options.reuseGeneratedAssets,
-    );
-  }
-
-  return createMissingImagePlaceholder(reference, options.publicDir, options.siteBasePath);
-}
-
-async function reuseExistingContentAsset(
-  reference: string,
-  publicDir: string,
-  siteBasePath?: string,
-) {
-  const safeRelativePath = toSafeRelativeAssetPath(reference);
-  if (!safeRelativePath) {
-    return null;
-  }
-
-  const contentAssetsRoot = path.join(publicDir, CONTENT_ASSET_DIR);
-  let entries: { name: string; isDirectory: () => boolean }[];
-  try {
-    entries = await readdir(contentAssetsRoot, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-
-  const candidateEntries = entries
-    .filter((entry) => entry.isDirectory())
-    .sort((left, right) => left.name.localeCompare(right.name));
-
-  for (const entry of candidateEntries) {
-    if (
-      await fileExists(path.join(contentAssetsRoot, entry.name, ...safeRelativePath.split("/")))
-    ) {
-      return toPublicAssetUrl(siteBasePath, CONTENT_ASSET_DIR, entry.name, safeRelativePath);
-    }
-  }
-
-  return null;
-}
-
-async function createMissingImagePlaceholder(
-  reference: string,
-  publicDir: string,
-  siteBasePath?: string,
-) {
-  const assetFileName = `${sha1(reference)}.svg`;
-  const targetPath = path.join(publicDir, IMPORTED_ASSET_DIR, assetFileName);
-  const basename = path.basename(reference.replaceAll("\\", "/"));
-  const svg = [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img">',
-    '<rect width="960" height="540" rx="28" fill="#111827"/>',
-    '<rect x="24" y="24" width="912" height="492" rx="22" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="12 14"/>',
-    '<text x="480" y="252" text-anchor="middle" fill="#e5e7eb" font-family="Arial, sans-serif" font-size="34" font-weight="700">Image unavailable</text>',
-    `<text x="480" y="304" text-anchor="middle" fill="#94a3b8" font-family="Arial, sans-serif" font-size="20">${escapeSvgText(basename || "legacy local path")}</text>`,
-    "</svg>",
-  ].join("");
-
-  if (!(await fileExists(targetPath))) {
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, svg, "utf8");
-  }
-
-  return toPublicAssetUrl(siteBasePath, IMPORTED_ASSET_DIR, assetFileName);
-}
-
-function isLegacyAbsoluteAssetReference(reference: string) {
-  return path.isAbsolute(reference) || /^[A-Za-z]:[\\/]/.test(reference);
-}
-
-function escapeSvgText(value: string) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return { canonicalSlug: `${asciiStem}-${shortHash}`, aliases: uniqueStrings([sourceStem, posixSlug]) };
 }
 
 function findCodeBlockRanges(markdown: string) {
-  const lineStarts = Array.from(markdown.matchAll(/^.*(?:\r?\n|$)/gm)).map(
-    (match) => match.index ?? 0,
-  );
-  const tokens = codeRangeParser.parse(markdown, {});
+  const lineStarts = Array.from(markdown.matchAll(/^.*(?:\r?\n|$)/gm), (m) => m.index ?? 0);
   const ranges: { start: number; end: number }[] = [];
-
-  for (const token of tokens) {
-    if ((token.type !== "fence" && token.type !== "code_block") || !token.map) {
-      continue;
+  for (const token of codeRangeParser.parse(markdown, {})) {
+    if ((token.type === "fence" || token.type === "code_block") && token.map) {
+      ranges.push({ start: lineStarts[token.map[0]] ?? 0, end: lineStarts[token.map[1]] ?? markdown.length });
     }
-
-    const [startLine, endLine] = token.map;
-    const start = lineStarts[startLine] ?? 0;
-    const end = lineStarts[endLine] ?? markdown.length;
-    ranges.push({ start, end });
   }
-
   return ranges;
 }
 
 function isOffsetInRanges(offset: number, ranges: readonly { start: number; end: number }[]) {
-  return offset >= 0 && ranges.some((range) => offset >= range.start && offset < range.end);
+  return offset >= 0 && ranges.some((r) => offset >= r.start && offset < r.end);
 }
 
-function replaceMarkdownImageReference(
-  markdown: string,
-  matchedExpression: string,
-  rawReference: string,
-  originalReference: string,
-  rewrittenReference: string,
-) {
-  const escapedRawReference = escapeRegExp(rawReference);
-  const rewrittenExpression = matchedExpression.replace(
-    new RegExp(`\\(${escapedRawReference}\\)`),
-    `(${rewrittenReference})`,
-  );
+export async function rewriteMarkdownAssetPaths(markdown: string, options: RewriteMarkdownAssetOptions): Promise<RewriteMarkdownAssetResult> {
+  const warnings: string[] = [];
+  let next = markdown;
 
-  if (rewrittenExpression !== matchedExpression) {
-    return markdown.replace(matchedExpression, rewrittenExpression);
+  async function rewritePattern(pattern: RegExp, hasHint: boolean, extract: (m: RegExpMatchArray) => { raw: string; ref: string }, apply: (full: string, raw: string, ref: string, url: string) => void) {
+    if (!hasHint) return;
+    const matches = Array.from(next.matchAll(pattern));
+    if (matches.length === 0) return;
+    const ranges = findCodeBlockRanges(next);
+    for (const match of matches) {
+      if (isOffsetInRanges(match.index ?? -1, ranges)) continue;
+      const { raw, ref } = extract(match);
+      if (shouldSkipAssetReference(ref)) continue;
+      const rewrittenUrl = await resolveAssetReference(ref, options);
+      if (!rewrittenUrl) {
+        if (!isRemoteAssetReference(ref)) {
+          const expected = (ref.startsWith("/") ? resolveProjectRootAssetPath(ref, options.sourceProjectRoot) : null)
+            ?? (path.isAbsolute(safeDecode(ref)) ? safeDecode(ref) : path.resolve(path.dirname(options.sourceFilePath), safeDecode(ref)));
+          throw new Error(`Missing local image for post ${options.canonicalSlug ?? "(unknown)"}: ${ref} -> ${expected}`);
+        }
+        warnings.push(`Failed to localize remote asset: ${ref}`);
+        continue;
+      }
+      apply(match[0], raw, ref, rewrittenUrl);
+    }
   }
 
-  return markdown.replace(`(${originalReference})`, `(${rewrittenReference})`);
-}
-
-function replaceHtmlImageReference(
-  markdown: string,
-  matchedExpression: string,
-  originalReference: string,
-  rewrittenReference: string,
-) {
-  const escapedReference = escapeRegExp(originalReference);
-  const rewrittenExpression = matchedExpression.replace(
-    new RegExp(escapedReference, "g"),
-    rewrittenReference,
-  );
-  return markdown.replace(matchedExpression, rewrittenExpression);
-}
-
-function buildContentFingerprint(title: string, date: string, rawMarkdown: string) {
-  return sha1(`${title}\n${date}\n${normalizeMarkdownBody(rawMarkdown, title)}`);
-}
-
-function slugifyAsciiStem(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .replace(/-{2,}/g, "-");
-}
-
-function uniqueStrings(values: readonly string[]) {
-  return Array.from(new Set(values.filter((value) => value.trim().length > 0)));
-}
-
-function sha1(value: string) {
-  return createHash("sha1").update(value).digest("hex");
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function shouldSkipAssetReference(reference: string) {
-  return (
-    reference.startsWith("//") ||
-    reference.startsWith("data:") ||
-    reference.startsWith("mailto:") ||
-    reference.startsWith("tel:") ||
-    reference.startsWith("#")
-  );
-}
-
-async function fileExists(filePath: string) {
-  try {
-    const fileStat = await stat(filePath);
-    return fileStat.isFile();
-  } catch {
-    return false;
-  }
-}
-
-async function copyRelativeAsset(
-  resolvedPath: string,
-  originalReference: string,
-  publicDir: string,
-  canonicalSlug: string,
-  siteBasePath?: string,
-  reuseGeneratedAssets = false,
-) {
-  const safeRelativePath = toSafeRelativeAssetPath(originalReference);
-  const targetPath = path.join(
-    publicDir,
-    CONTENT_ASSET_DIR,
-    canonicalSlug,
-    ...safeRelativePath.split("/"),
+  await rewritePattern(
+    /!\[[^\]]*\]\(([^)]+)\)/g,
+    next.includes("!["),
+    (m) => ({ raw: m[1]!, ref: m[1]!.trim() }),
+    (full, raw, ref, url) => {
+      const updated = full.replace(new RegExp(`\\(${escapeRegExp(raw)}\\)`), `(${url})`);
+      next = updated !== full ? next.replace(full, updated) : next.replace(`(${ref})`, `(${url})`);
+    },
   );
 
-  if (!reuseGeneratedAssets || !(await fileExists(targetPath))) {
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await copyFile(resolvedPath, targetPath);
-  }
+  await rewritePattern(
+    /<img\b[^>]*?\bsrc=(["'])([^"']+)\1[^>]*>/gi,
+    /<img\b/i.test(next),
+    (m) => ({ raw: m[2] ?? "", ref: (m[2] ?? "").trim() }),
+    (full, _raw, ref, url) => {
+      next = next.replace(full, full.replace(new RegExp(escapeRegExp(ref), "g"), url));
+    },
+  );
 
-  return toPublicAssetUrl(siteBasePath, CONTENT_ASSET_DIR, canonicalSlug, safeRelativePath);
-}
-
-async function copyAbsoluteAsset(
-  resolvedPath: string,
-  publicDir: string,
-  siteBasePath?: string,
-  reuseGeneratedAssets = false,
-) {
-  const extension = path.extname(resolvedPath) || ".bin";
-  const assetFileName = `${sha1(resolvedPath)}${extension}`;
-  const targetPath = path.join(publicDir, IMPORTED_ASSET_DIR, assetFileName);
-
-  if (!reuseGeneratedAssets || !(await fileExists(targetPath))) {
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await copyFile(resolvedPath, targetPath);
-  }
-
-  return toPublicAssetUrl(siteBasePath, IMPORTED_ASSET_DIR, assetFileName);
+  return { markdown: next, warnings };
 }
 
 function toSafeRelativeAssetPath(originalReference: string) {
-  const normalized = originalReference.replaceAll("\\", "/").split(/[?#]/)[0] ?? "";
-  const segments = normalized.split("/");
-  const safeSegments: string[] = [];
-
-  for (const segment of segments) {
-    if (!segment || segment === ".") {
-      continue;
-    }
-
-    if (segment === "..") {
-      safeSegments.push("__up__");
-      continue;
-    }
-
-    safeSegments.push(segment);
-  }
-
-  return safeSegments.join("/");
-}
-
-function isRemoteAssetReference(reference: string) {
-  try {
-    const url = new URL(reference);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function shouldRemoveUnresolvedLocalAsset(reference: string) {
-  return !isRemoteAssetReference(reference);
-}
-
-function formatMissingLocalAssetError(reference: string, options: ResolveAssetReferenceOptions) {
-  return `Missing local image for post ${options.canonicalSlug ?? "(unknown)"}: ${reference} -> ${expectedLocalAssetPath(reference, options)}`;
-}
-
-function expectedLocalAssetPath(reference: string, options: ResolveAssetReferenceOptions) {
-  const projectRootedPath = reference.startsWith("/")
-    ? resolveProjectRootAssetPath(reference, options.sourceProjectRoot)
-    : null;
-  if (projectRootedPath) {
-    return projectRootedPath;
-  }
-
-  const normalizedReference = safeDecodeAssetReference(reference);
-  if (path.isAbsolute(normalizedReference)) {
-    return normalizedReference;
-  }
-
-  return path.resolve(path.dirname(options.sourceFilePath), normalizedReference);
-}
-
-function safeDecodeAssetReference(reference: string) {
-  try {
-    return decodeURIComponent(reference);
-  } catch {
-    return reference;
-  }
-}
-
-function resolveSharedMyblogAssetPath(reference: string, sourceProjectRoot?: string) {
-  if (!sourceProjectRoot || path.isAbsolute(reference) || reference.startsWith("/")) {
-    return null;
-  }
-
-  const normalizedReference = safeDecodeAssetReference(reference)
-    .replaceAll("\\", "/")
-    .split(/[?#]/)[0];
-
-  if (!normalizedReference) {
-    return null;
-  }
-
-  return path.resolve(sourceProjectRoot, "content", "source", "myblog", normalizedReference);
+  return (originalReference.replaceAll("\\", "/").split(/[?#]/)[0] ?? "")
+    .split("/")
+    .filter((s) => s && s !== ".")
+    .map((s) => (s === ".." ? "__up__" : s))
+    .join("/");
 }
 
 function resolveProjectRootAssetPath(reference: string, sourceProjectRoot?: string) {
-  if (!sourceProjectRoot) {
-    return null;
-  }
-
-  const relativePath = reference.replaceAll("\\", "/").split(/[?#]/)[0]?.replace(/^\/+/, "");
-
-  if (!relativePath) {
-    return null;
-  }
-
-  return path.resolve(sourceProjectRoot, relativePath);
+  const rel = sourceProjectRoot ? reference.replaceAll("\\", "/").split(/[?#]/)[0]?.replace(/^\/+/, "") : "";
+  return sourceProjectRoot && rel ? path.resolve(sourceProjectRoot, rel) : null;
 }
 
-export async function localizeRemoteAsset(
-  reference: string,
-  publicDir: string,
-  siteBasePath?: string,
-  sourceProjectRoot?: string,
-  reuseGeneratedAssets = false,
-): Promise<string | null> {
-  if (!isRemoteAssetReference(reference)) {
-    return null;
+function resolveSharedMyblogAssetPath(reference: string, sourceProjectRoot?: string) {
+  if (!sourceProjectRoot || path.isAbsolute(reference) || reference.startsWith("/")) return null;
+  const norm = safeDecode(reference).replaceAll("\\", "/").split(/[?#]/)[0];
+  return norm ? path.resolve(sourceProjectRoot, "content", "source", "myblog", norm) : null;
+}
+
+async function copyAsset(src: string, targetPath: string, reuseGeneratedAssets: boolean) {
+  if (!reuseGeneratedAssets || !(await fileExists(targetPath))) {
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    await copyFile(src, targetPath);
+  }
+}
+
+async function copyRelativeAsset(src: string, ref: string, publicDir: string, slug: string, siteBasePath?: string, reuse = false) {
+  const safeRel = toSafeRelativeAssetPath(ref);
+  await copyAsset(src, path.join(publicDir, CONTENT_ASSET_DIR, slug, ...safeRel.split("/")), reuse);
+  return toPublicAssetUrl(siteBasePath, CONTENT_ASSET_DIR, slug, safeRel);
+}
+
+async function copyAbsoluteAsset(src: string, publicDir: string, siteBasePath?: string, reuse = false) {
+  const fileName = `${sha1(src)}${path.extname(src) || ".bin"}`;
+  await copyAsset(src, path.join(publicDir, IMPORTED_ASSET_DIR, fileName), reuse);
+  return toPublicAssetUrl(siteBasePath, IMPORTED_ASSET_DIR, fileName);
+}
+
+export async function resolveAssetReference(reference: string, options: ResolveAssetReferenceOptions): Promise<string | null> {
+  const ref = reference.trim();
+  if (!ref || shouldSkipAssetReference(ref)) return null;
+  const { publicDir, siteBasePath, canonicalSlug, sourceProjectRoot, reuseGeneratedAssets = false } = options;
+
+  if (isRemoteAssetReference(ref)) return localizeRemoteAsset(ref, publicDir, siteBasePath, sourceProjectRoot, reuseGeneratedAssets);
+
+  const sourceDir = path.dirname(options.sourceFilePath);
+  if (ref.startsWith("/")) {
+    const projectRooted = resolveProjectRootAssetPath(ref, sourceProjectRoot);
+    if (projectRooted && (await fileExists(projectRooted))) {
+      return canonicalSlug
+        ? copyRelativeAsset(projectRooted, ref, publicDir, canonicalSlug, siteBasePath, reuseGeneratedAssets)
+        : copyAbsoluteAsset(projectRooted, publicDir, siteBasePath, reuseGeneratedAssets);
+    }
+    const rootedAbs = path.resolve(sourceDir, ref);
+    if (await fileExists(rootedAbs)) return copyAbsoluteAsset(rootedAbs, publicDir, siteBasePath, reuseGeneratedAssets);
+    return toSitePublicUrl(ref, siteBasePath);
   }
 
-  const parsed = new URL(reference);
-  const knownExtension = getPathExtensionFromUrl(reference);
-  const baseName = sha1(reference);
-
-  const existingAssetFileName = await findExistingLocalizedRemoteAssetFileName(
-    publicDir,
-    baseName,
-    knownExtension,
-  );
-  if (existingAssetFileName) {
-    return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, existingAssetFileName);
+  const resolvedPath = path.isAbsolute(ref) ? ref : path.resolve(sourceDir, ref);
+  if (!(await fileExists(resolvedPath))) {
+    const sharedPath = resolveSharedMyblogAssetPath(ref, sourceProjectRoot);
+    if (sharedPath && canonicalSlug && (await fileExists(sharedPath))) {
+      return copyRelativeAsset(sharedPath, ref, publicDir, canonicalSlug, siteBasePath, reuseGeneratedAssets);
+    }
+    return localizeMissingLocalAsset(ref, options);
   }
 
-  if (LOCAL_MIRROR_HOSTS.has(parsed.hostname)) {
-    const mirroredAsset = await localizeAssetFromLocalMirror(
-      reference,
-      publicDir,
-      knownExtension,
-      siteBasePath,
-      sourceProjectRoot,
-    );
-    if (mirroredAsset) {
-      return mirroredAsset;
+  if (path.isAbsolute(ref) || !canonicalSlug) return copyAbsoluteAsset(resolvedPath, publicDir, siteBasePath, reuseGeneratedAssets);
+  return copyRelativeAsset(resolvedPath, ref, publicDir, canonicalSlug, siteBasePath, reuseGeneratedAssets);
+}
+
+async function localizeMissingLocalAsset(reference: string, options: ResolveAssetReferenceOptions) {
+  const { publicDir, siteBasePath, canonicalSlug, sourceProjectRoot, reuseGeneratedAssets = false } = options;
+  if (reuseGeneratedAssets && canonicalSlug) {
+    const safeRel = toSafeRelativeAssetPath(reference);
+    if (safeRel) {
+      const root = path.join(publicDir, CONTENT_ASSET_DIR);
+      const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (await fileExists(path.join(root, entry.name, ...safeRel.split("/")))) {
+          return toPublicAssetUrl(siteBasePath, CONTENT_ASSET_DIR, entry.name, safeRel);
+        }
+      }
     }
   }
 
-  if (reuseGeneratedAssets) {
-    return toSitePublicUrl(reference, siteBasePath);
+  const mirrorSource = await resolveLocalMirrorSource(reference, sourceProjectRoot);
+  if (mirrorSource) {
+    return path.isAbsolute(reference) || /^[A-Za-z]:[\\/]/.test(reference) || !canonicalSlug
+      ? copyAbsoluteAsset(mirrorSource, publicDir, siteBasePath, reuseGeneratedAssets)
+      : copyRelativeAsset(mirrorSource, reference, publicDir, canonicalSlug, siteBasePath, reuseGeneratedAssets);
   }
 
-  const downloaded = await downloadRemoteAsset(reference);
-  if (!downloaded) {
-    const mirroredAsset = await localizeAssetFromLocalMirror(
-      reference,
-      publicDir,
-      knownExtension,
-      siteBasePath,
-      sourceProjectRoot,
-    );
-    if (mirroredAsset) {
-      return mirroredAsset;
-    }
-    return null;
+  const fileName = `${sha1(reference)}.svg`;
+  const targetPath = path.join(publicDir, IMPORTED_ASSET_DIR, fileName);
+  if (!(await fileExists(targetPath))) {
+    const label = (path.basename(reference.replaceAll("\\", "/")) || "legacy local path")
+      .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img"><rect width="960" height="540" rx="28" fill="#111827"/><rect x="24" y="24" width="912" height="492" rx="22" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="12 14"/><text x="480" y="252" text-anchor="middle" fill="#e5e7eb" font-family="Arial, sans-serif" font-size="34" font-weight="700">Image unavailable</text><text x="480" y="304" text-anchor="middle" fill="#94a3b8" font-family="Arial, sans-serif" font-size="20">${label}</text></svg>`;
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    await writeFile(targetPath, svg, "utf8");
   }
-
-  const finalExtension =
-    knownExtension ||
-    getPathExtensionFromUrl(downloaded.finalUrl) ||
-    extensionFromContentType(downloaded.contentType);
-  const assetFileName = `${baseName}${finalExtension || ".bin"}`;
-  const targetPath = path.join(publicDir, REMOTE_ASSET_DIR, assetFileName);
-
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  await writeFile(targetPath, downloaded.bytes);
-  remoteDirIndexCache.delete(path.join(publicDir, REMOTE_ASSET_DIR));
-
-  return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, assetFileName);
+  return toPublicAssetUrl(siteBasePath, IMPORTED_ASSET_DIR, fileName);
 }
 
-async function localizeAssetFromLocalMirror(
-  reference: string,
-  publicDir: string,
-  knownExtension: string,
-  siteBasePath?: string,
-  sourceProjectRoot?: string,
-): Promise<string | null> {
-  const sourcePath = await resolveLocalMirrorSource(reference, sourceProjectRoot);
-  if (!sourcePath) {
-    return null;
-  }
-
-  const extension = knownExtension || path.extname(sourcePath).toLowerCase();
-  const safeExtension = /^[.][a-z0-9]{1,8}$/i.test(extension) ? extension : ".bin";
-  const targetFileName = `${sha1(reference)}${safeExtension}`;
-  const targetPath = path.join(publicDir, REMOTE_ASSET_DIR, targetFileName);
-
-  if (await fileExists(targetPath)) {
-    return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, targetFileName);
-  }
-
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  await copyFile(sourcePath, targetPath);
-  remoteDirIndexCache.delete(path.join(publicDir, REMOTE_ASSET_DIR));
-
-  return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, targetFileName);
+function getPathExtensionFromUrl(urlText: string) {
+  try {
+    const ext = path.extname(decodeURIComponent(new URL(urlText).pathname)).toLowerCase();
+    return /^[.][a-z0-9]{1,8}$/i.test(ext) ? ext : "";
+  } catch { return ""; }
 }
-
-const remoteDirIndexCache = new Map<string, Promise<Map<string, string>>>();
 
 function getRemoteAssetIndex(remoteAssetsRoot: string): Promise<Map<string, string>> {
   let promise = remoteDirIndexCache.get(remoteAssetsRoot);
@@ -821,342 +275,150 @@ function getRemoteAssetIndex(remoteAssetsRoot: string): Promise<Map<string, stri
   return promise;
 }
 
-async function findExistingLocalizedRemoteAssetFileName(
+export async function localizeRemoteAsset(
+  reference: string,
   publicDir: string,
-  baseName: string,
-  knownExtension: string,
-) {
-  const remoteAssetsRoot = path.join(publicDir, REMOTE_ASSET_DIR);
-  const index = await getRemoteAssetIndex(remoteAssetsRoot);
-  const cachedHit = index.get(baseName);
-  if (cachedHit) return cachedHit;
+  siteBasePath?: string,
+  sourceProjectRoot?: string,
+  reuseGeneratedAssets = false,
+): Promise<string | null> {
+  if (!isRemoteAssetReference(reference)) return null;
+  const parsed = new URL(reference);
+  const knownExt = getPathExtensionFromUrl(reference);
+  const baseName = sha1(reference);
+  const remoteRoot = path.join(publicDir, REMOTE_ASSET_DIR);
 
-  if (knownExtension) {
-    const exactFileName = `${baseName}${knownExtension}`;
-    if (await fileExists(path.join(remoteAssetsRoot, exactFileName))) {
-      index.set(baseName, exactFileName);
-      return exactFileName;
-    }
+  const index = await getRemoteAssetIndex(remoteRoot);
+  let existing = index.get(baseName);
+  if (!existing && knownExt && (await fileExists(path.join(remoteRoot, `${baseName}${knownExt}`)))) {
+    existing = `${baseName}${knownExt}`;
+    index.set(baseName, existing);
   }
-  return null;
+  if (existing) return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, existing);
+
+  const tryMirror = async () => {
+    const src = await resolveLocalMirrorSource(reference, sourceProjectRoot);
+    if (!src) return null;
+    const ext = knownExt || path.extname(src).toLowerCase();
+    const fileName = `${baseName}${/^[.][a-z0-9]{1,8}$/i.test(ext) ? ext : ".bin"}`;
+    const target = path.join(remoteRoot, fileName);
+    if (!(await fileExists(target))) {
+      await mkdir(remoteRoot, { recursive: true });
+      await copyFile(src, target);
+      remoteDirIndexCache.delete(remoteRoot);
+    }
+    return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, fileName);
+  };
+
+  if (OWNED_ASSET_HOSTS.has(parsed.hostname)) {
+    const mirrored = await tryMirror();
+    if (mirrored) return mirrored;
+  }
+  if (reuseGeneratedAssets) return toSitePublicUrl(reference, siteBasePath);
+
+  const downloaded = await downloadRemoteAsset(reference);
+  if (!downloaded) return tryMirror();
+
+  const ext = knownExt || getPathExtensionFromUrl(downloaded.finalUrl) || CONTENT_TYPE_EXTENSIONS[downloaded.contentType] || ".bin";
+  const fileName = `${baseName}${ext}`;
+  await mkdir(remoteRoot, { recursive: true });
+  await writeFile(path.join(remoteRoot, fileName), downloaded.bytes);
+  remoteDirIndexCache.delete(remoteRoot);
+  return toPublicAssetUrl(siteBasePath, REMOTE_ASSET_DIR, fileName);
 }
 
 export function toSitePublicUrl(reference: string, siteBasePath?: string) {
-  if (!reference) {
-    return "";
-  }
-
-  if (
-    shouldSkipAssetReference(reference) ||
-    reference.startsWith("//") ||
-    isRemoteAssetReference(reference) ||
-    !reference.startsWith("/")
-  ) {
-    return reference;
-  }
-
+  if (!reference) return "";
+  if (shouldSkipAssetReference(reference) || reference.startsWith("//") || isRemoteAssetReference(reference) || !reference.startsWith("/")) return reference;
   return toPublicAssetUrl(siteBasePath, reference);
 }
 
-function normalizeSiteBasePath(siteBasePath?: string) {
-  if (!siteBasePath) {
-    return "/";
-  }
-
-  const trimmed = siteBasePath.trim();
-  if (!trimmed || trimmed === "/") {
-    return "/";
-  }
-
-  const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return withLeadingSlash.endsWith("/") ? withLeadingSlash : `${withLeadingSlash}/`;
-}
-
 function toPublicAssetUrl(siteBasePath: string | undefined, ...segments: string[]) {
-  const normalizedBase = normalizeSiteBasePath(siteBasePath);
-  const normalizedPath = segments
-    .map((segment) => segment.trim())
-    .filter((segment) => segment.length > 0)
-    .map((segment) => segment.replace(/^\/+|\/+$/g, ""))
-    .filter((segment) => segment.length > 0)
-    .join("/");
-
-  if (!normalizedPath) {
-    return normalizedBase;
-  }
-
-  return normalizedBase === "/" ? `/${normalizedPath}` : `${normalizedBase}${normalizedPath}`;
+  const trimmed = siteBasePath?.trim() ?? "";
+  const base = !trimmed || trimmed === "/" ? "/" : `${trimmed.startsWith("/") ? "" : "/"}${trimmed}${trimmed.endsWith("/") ? "" : "/"}`;
+  const clean = segments.map((s) => s.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/");
+  if (!clean) return base;
+  return base === "/" ? `/${clean}` : `${base}${clean}`;
 }
 
-async function resolveLocalMirrorSource(
-  reference: string,
-  sourceProjectRoot?: string,
-): Promise<string | null> {
-  const fileName = getFileNameFromUrl(reference);
-  if (!fileName) {
-    return null;
-  }
+async function resolveLocalMirrorSource(reference: string, sourceProjectRoot?: string): Promise<string | null> {
+  let fileName: string;
+  try { fileName = path.basename(decodeURIComponent(new URL(reference).pathname)).trim(); }
+  catch { fileName = path.basename(safeDecode(reference).replaceAll("\\", "/").split(/[?#]/)[0] ?? "").trim(); }
+  if (!fileName) return null;
 
-  const index = await getLocalMirrorAssetIndex(sourceProjectRoot);
-  const candidates = index.get(fileName.toLowerCase()) ?? [];
-  const normalizedReference = normalizeMirrorLookupPath(reference);
-  const suffixMatchedCandidates = normalizedReference
-    ? candidates.filter((candidate) =>
-      normalizeMirrorLookupPath(candidate).endsWith(`/${normalizedReference}`),
-    )
-    : [];
-
-  for (const candidate of suffixMatchedCandidates) {
-    if (await fileExists(candidate)) {
-      return candidate;
-    }
-  }
-
-  for (const candidate of candidates) {
-    if (await fileExists(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
-
-function normalizeMirrorLookupPath(reference: string) {
-  return (
-    safeDecodeAssetReference(reference)
-      .replaceAll("\\", "/")
-      .split(/[?#]/)[0]
-      ?.replace(/^\/+/, "")
-      .toLowerCase() ?? ""
-  );
-}
-
-function getFileNameFromUrl(reference: string) {
-  try {
-    const url = new URL(reference);
-    const basename = path.basename(decodeURIComponent(url.pathname));
-    return basename.trim();
-  } catch {
-    return path
-      .basename(safeDecodeAssetReference(reference).replaceAll("\\", "/").split(/[?#]/)[0] ?? "")
-      .trim();
-  }
-}
-
-async function getLocalMirrorAssetIndex(sourceProjectRoot?: string) {
-  const directories = getLocalMirrorDirectories(sourceProjectRoot);
-  const indexKey = `${sourceProjectRoot ?? "<cwd>"}|${directories.join("|")}`;
-
-  if (!localMirrorAssetIndexPromise || localMirrorAssetIndexKey !== indexKey) {
-    localMirrorAssetIndexKey = indexKey;
-    localMirrorAssetIndexPromise = buildLocalMirrorAssetIndex(directories);
-  }
-
-  return localMirrorAssetIndexPromise;
-}
-
-function getLocalMirrorDirectories(sourceProjectRoot?: string) {
   const baseRoot = path.resolve(sourceProjectRoot ?? process.cwd());
-  const fromEnv = parseLocalMirrorEnv(process.env[LOCAL_MIRROR_ENV], baseRoot);
-  const defaults = DEFAULT_LOCAL_MIRROR_RELATIVE_DIRS.map((relativePath) =>
-    path.resolve(baseRoot, relativePath),
-  );
-  return uniquePaths([...fromEnv, ...defaults]);
-}
-
-function parseLocalMirrorEnv(raw: string | undefined, baseRoot: string) {
-  if (!raw) {
-    return [];
+  const fromEnv = (process.env[LOCAL_MIRROR_ENV] ?? "").split(/[;,]/).map((s) => s.trim()).filter(Boolean)
+    .map((s) => (path.isAbsolute(s) ? path.resolve(s) : path.resolve(baseRoot, s)));
+  const dirs = Array.from(new Set([...fromEnv, ...DEFAULT_LOCAL_MIRROR_RELATIVE_DIRS.map((d) => path.resolve(baseRoot, d))]));
+  const key = `${sourceProjectRoot ?? "<cwd>"}|${dirs.join("|")}`;
+  if (!localMirrorAssetIndexPromise || localMirrorAssetIndexKey !== key) {
+    localMirrorAssetIndexKey = key;
+    localMirrorAssetIndexPromise = buildLocalMirrorAssetIndex(dirs);
   }
 
-  return raw
-    .split(/[;,]/)
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
-    .map((item) => (path.isAbsolute(item) ? path.resolve(item) : path.resolve(baseRoot, item)));
-}
-
-function uniquePaths(paths: string[]) {
-  return Array.from(new Set(paths.map((item) => path.resolve(item))));
+  const candidates = (await localMirrorAssetIndexPromise).get(fileName.toLowerCase()) ?? [];
+  const normRef = (safeDecode(reference).replaceAll("\\", "/").split(/[?#]/)[0]?.replace(/^\/+/, "").toLowerCase()) ?? "";
+  const ordered = normRef
+    ? [...candidates.filter((c) => (safeDecode(c).replaceAll("\\", "/").split(/[?#]/)[0]?.replace(/^\/+/, "").toLowerCase() ?? "").endsWith(`/${normRef}`)), ...candidates]
+    : candidates;
+  for (const candidate of ordered) if (await fileExists(candidate)) return candidate;
+  return null;
 }
 
 async function buildLocalMirrorAssetIndex(directories: string[]) {
   const index = new Map<string, string[]>();
-
-  for (const directory of directories) {
-    if (!(await directoryExists(directory))) {
-      continue;
+  async function walk(dir: string) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.isFile()) {
+        const k = entry.name.toLowerCase();
+        const list = index.get(k);
+        if (list) list.push(full);
+        else index.set(k, [full]);
+      }
     }
-
-    await indexDirectoryAssets(directory, index);
   }
-
+  for (const dir of directories) {
+    if (await stat(dir).then((s) => s.isDirectory()).catch(() => false)) await walk(dir);
+  }
   return index;
 }
 
-async function indexDirectoryAssets(directory: string, index: Map<string, string[]>) {
-  let entries: { name: string; isDirectory: () => boolean; isFile: () => boolean }[];
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch {
-    return;
-  }
-
-  for (const entry of entries) {
-    const resolvedPath = path.join(directory, entry.name);
-
-    if (entry.isDirectory()) {
-      await indexDirectoryAssets(resolvedPath, index);
-      continue;
-    }
-
-    if (!entry.isFile()) {
-      continue;
-    }
-
-    const key = entry.name.toLowerCase();
-    if (!index.has(key)) {
-      index.set(key, [resolvedPath]);
-      continue;
-    }
-
-    index.get(key)!.push(resolvedPath);
-  }
-}
-
-async function directoryExists(directoryPath: string) {
-  try {
-    const fileStat = await stat(directoryPath);
-    return fileStat.isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-async function downloadRemoteAsset(
-  initialUrl: string,
-  redirectCount = 0,
-  attempt = 1,
-): Promise<RemoteAssetDownload | null> {
-  if (redirectCount > MAX_REMOTE_REDIRECTS) {
-    return null;
-  }
-
+async function downloadRemoteAsset(initialUrl: string, redirects = 0, attempt = 1): Promise<RemoteAssetDownload | null> {
+  if (redirects > MAX_REMOTE_REDIRECTS) return null;
   const parsedUrl = new URL(initialUrl);
-  const response = await requestRemoteAsset(parsedUrl);
-  const statusCode = response.statusCode;
+  const res = await new Promise<{ statusCode: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    const useHttps = parsedUrl.protocol === "https:";
+    const req = (useHttps ? https : http).get(
+      parsedUrl,
+      { agent: useHttps && OWNED_ASSET_HOSTS.has(parsedUrl.hostname) ? insecureHttpsAgent : undefined, headers: { accept: "*/*", "user-agent": "VueCubeBlog-Asset-Localizer/1.0" } },
+      (response) => {
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        response.on("data", (chunk: Buffer) => {
+          if ((bytes += chunk.length) > MAX_REMOTE_ASSET_BYTES) req.destroy(new Error(`Remote asset too large: ${parsedUrl}`));
+          else chunks.push(chunk);
+        });
+        response.on("end", () => resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks) }));
+      },
+    );
+    req.on("error", reject);
+    req.setTimeout(15_000, () => req.destroy(new Error(`Remote asset timeout: ${parsedUrl}`)));
+  }).catch(() => ({ statusCode: 0, headers: {} as IncomingHttpHeaders, body: Buffer.alloc(0) }));
 
-  if (
-    [301, 302, 303, 307, 308].includes(statusCode) &&
-    typeof response.headers.location === "string"
-  ) {
-    const nextUrl = new URL(response.headers.location, parsedUrl).toString();
-    return downloadRemoteAsset(nextUrl, redirectCount + 1);
+  if ([301, 302, 303, 307, 308].includes(res.statusCode) && typeof res.headers.location === "string") {
+    return downloadRemoteAsset(new URL(res.headers.location, parsedUrl).toString(), redirects + 1);
   }
-
-  if (statusCode < 200 || statusCode >= 300) {
-    if (attempt < MAX_REMOTE_DOWNLOAD_ATTEMPTS && shouldRetryRemoteAssetDownload(statusCode)) {
-      await waitBeforeRetry(attempt);
-      return downloadRemoteAsset(initialUrl, redirectCount, attempt + 1);
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (attempt < MAX_REMOTE_DOWNLOAD_ATTEMPTS && (res.statusCode === 0 || res.statusCode === 408 || res.statusCode === 425 || res.statusCode === 429 || res.statusCode >= 500)) {
+      await new Promise((r) => setTimeout(r, attempt * 400));
+      return downloadRemoteAsset(initialUrl, redirects, attempt + 1);
     }
-
     return null;
   }
-
-  return {
-    bytes: response.body,
-    contentType: contentTypeFromHeaders(response.headers),
-    finalUrl: parsedUrl.toString(),
-  };
-}
-
-function shouldRetryRemoteAssetDownload(statusCode: number) {
-  return (
-    statusCode === 0 ||
-    statusCode === 408 ||
-    statusCode === 425 ||
-    statusCode === 429 ||
-    statusCode >= 500
-  );
-}
-
-async function waitBeforeRetry(attempt: number) {
-  await new Promise((resolve) => setTimeout(resolve, attempt * 400));
-}
-
-async function requestRemoteAsset(url: URL) {
-  return new Promise<{ statusCode: number; headers: IncomingHttpHeaders; body: Buffer }>(
-    (resolve, reject) => {
-      const useHttps = url.protocol === "https:";
-      const client = useHttps ? https : http;
-      const request = client.get(
-        url,
-        {
-          agent: useHttps && INSECURE_TLS_HOSTS.has(url.hostname) ? insecureHttpsAgent : undefined,
-          headers: {
-            accept: "*/*",
-            "user-agent": "VueCubeBlog-Asset-Localizer/1.0",
-          },
-        },
-        (response) => {
-          const chunks: Buffer[] = [];
-          let totalBytes = 0;
-
-          response.on("data", (chunk: Buffer) => {
-            totalBytes += chunk.length;
-            if (totalBytes > MAX_REMOTE_ASSET_BYTES) {
-              request.destroy(new Error(`Remote asset too large: ${url.toString()}`));
-              return;
-            }
-            chunks.push(chunk);
-          });
-
-          response.on("end", () => {
-            resolve({
-              statusCode: response.statusCode ?? 0,
-              headers: response.headers,
-              body: Buffer.concat(chunks),
-            });
-          });
-        },
-      );
-
-      request.on("error", reject);
-      request.setTimeout(15000, () => {
-        request.destroy(new Error(`Remote asset timeout: ${url.toString()}`));
-      });
-    },
-  ).catch(() => ({
-    statusCode: 0,
-    headers: {} as IncomingHttpHeaders,
-    body: Buffer.alloc(0),
-  }));
-}
-
-function contentTypeFromHeaders(headers: IncomingHttpHeaders) {
-  const contentType = headers["content-type"];
-  if (typeof contentType !== "string") {
-    return "";
-  }
-  return contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-}
-
-function getPathExtensionFromUrl(urlText: string) {
-  try {
-    const parsed = new URL(urlText);
-    const extension = path.extname(decodeURIComponent(parsed.pathname)).toLowerCase();
-    return /^[.][a-z0-9]{1,8}$/i.test(extension) ? extension : "";
-  } catch {
-    return "";
-  }
-}
-
-function extensionFromContentType(contentType: string) {
-  if (contentType === "image/png") return ".png";
-  if (contentType === "image/jpeg") return ".jpg";
-  if (contentType === "image/webp") return ".webp";
-  if (contentType === "image/gif") return ".gif";
-  if (contentType === "image/svg+xml") return ".svg";
-  if (contentType === "image/avif") return ".avif";
-  return "";
+  const ct = typeof res.headers["content-type"] === "string" ? res.headers["content-type"].split(";")[0]!.trim().toLowerCase() : "";
+  return { bytes: res.body, contentType: ct, finalUrl: parsedUrl.toString() };
 }
