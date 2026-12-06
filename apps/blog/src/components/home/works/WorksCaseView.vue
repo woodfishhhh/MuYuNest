@@ -8,28 +8,13 @@ import LiquidGlassCard from "./LiquidGlassCard.vue";
 import WorkActionLinks from "./WorkActionLinks.vue";
 import { createWorksCardPresentation } from "./works-card-preset";
 
-const props = withDefaults(
-  defineProps<{
-    works: WorkProjectData[];
-    /** False while the cached Works panel is hidden, so the glass stops rendering. */
-    active?: boolean;
-  }>(),
-  { active: true },
-);
-
+const props = withDefaults(defineProps<{ works: WorkProjectData[]; active?: boolean }>(), { active: true });
 const { theme } = useTheme();
-
-const caseItems = computed(() =>
-  props.works.map((work, index) => createWorksCardPresentation(work, index)),
-);
+const caseItems = computed(() => props.works.map((work, index) => createWorksCardPresentation(work, index)));
 </script>
 
 <template>
-  <section
-    class="works-case"
-    :class="{ 'works-case--day': theme === 'day' }"
-    data-testid="works-view-case"
-  >
+  <section class="works-case" :class="{ 'works-case--day': theme === 'day' }" data-testid="works-view-case">
     <div class="works-case__list" data-layout="webgl-glass-grid">
       <LiquidGlassCard
         v-for="item in caseItems"
@@ -44,7 +29,6 @@ const caseItems = computed(() =>
       >
         <article class="works-case__card">
           <h3 class="works-case__title">{{ item.title }}</h3>
-
           <div class="works-case__identity">
             <span class="works-case__avatar">
               <img :src="item.avatarUrl" alt="" width="48" height="48" />
@@ -54,7 +38,6 @@ const caseItems = computed(() =>
               <p>{{ item.description }}</p>
             </div>
           </div>
-
           <WorkActionLinks :work="item.work" />
         </article>
       </LiquidGlassCard>
@@ -85,9 +68,7 @@ const caseItems = computed(() =>
   gap: 1.5rem;
 }
 
-.works-case__glass {
-  width: min(22rem, 100%);
-}
+.works-case__glass { width: min(22rem, 100%); }
 
 .works-case__card {
   display: flex;
@@ -98,21 +79,8 @@ const caseItems = computed(() =>
   color: var(--works-card-fg);
 }
 
-.works-case__title {
-  margin: 0 0 1rem;
-  color: var(--works-card-fg);
-  font-size: 1.25rem;
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 1.2;
-}
-
-.works-case__identity {
-  display: flex;
-  min-height: 3rem;
-  align-items: center;
-  gap: 0.75rem;
-}
+.works-case__title { margin: 0 0 1rem; color: var(--works-card-fg); font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+.works-case__identity { display: flex; min-height: 3rem; align-items: center; gap: 0.75rem; }
 
 .works-case__avatar {
   display: inline-flex;
@@ -129,56 +97,16 @@ const caseItems = computed(() =>
   -webkit-backdrop-filter: blur(8px);
 }
 
-.works-case__avatar img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
+.works-case__avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.works-case__summary { min-width: 0; }
+.works-case__summary strong { display: block; color: var(--works-card-fg); font-size: 1rem; font-weight: 500; line-height: 1.1; text-transform: uppercase; }
+.works-case__summary p { margin: 0.18rem 0 0; color: var(--works-card-muted); font-size: 0.76rem; line-height: 1.35; overflow-wrap: anywhere; }
 
-.works-case__summary {
-  min-width: 0;
-}
-
-.works-case__summary strong {
-  display: block;
-  color: var(--works-card-fg);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.1;
-  text-transform: uppercase;
-}
-
-.works-case__summary p {
-  margin: 0.18rem 0 0;
-  color: var(--works-card-muted);
-  font-size: 0.76rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.works-case--day {
-  --works-card-fg: rgba(17, 24, 39, 0.94);
-  --works-card-muted: rgba(17, 24, 39, 0.72);
-}
-
-.works-case--day .works-case__avatar {
-  border: 1px solid rgba(17, 24, 39, 0.12);
-  background: rgba(255, 255, 255, 0.3);
-}
+.works-case--day { --works-card-fg: rgba(17, 24, 39, 0.94); --works-card-muted: rgba(17, 24, 39, 0.72); }
+.works-case--day .works-case__avatar { border-color: rgba(17, 24, 39, 0.12); background: rgba(255, 255, 255, 0.3); }
 
 @media (max-width: 1023px) {
-  .works-case {
-    align-content: start;
-    overflow: visible;
-    padding: 0.5rem 0 2rem;
-  }
-
-  .works-case__list {
-    width: 100%;
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    gap: 1rem;
-  }
+  .works-case { align-content: start; overflow: visible; padding: 0.5rem 0 2rem; }
+  .works-case__list { width: 100%; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 1rem; }
 }
 </style>

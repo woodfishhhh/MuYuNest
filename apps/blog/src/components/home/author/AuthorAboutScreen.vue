@@ -3,51 +3,31 @@ import { computed } from "vue";
 
 import type { AuthorProfileData } from "@/types/content";
 
-const props = defineProps<{
-  author: AuthorProfileData;
-}>();
+const props = defineProps<{ author: AuthorProfileData }>();
 
 const identityItems = computed(() => [
-  {
-    label: "位置",
-    value: props.author.oneself.location,
-  },
-  {
-    label: "出生",
-    value: props.author.oneself.birthDate,
-  },
-  {
-    label: "学校",
-    value: props.author.oneself.university,
-  },
-  {
-    label: "专业",
-    value: props.author.oneself.major,
-  },
+  { label: "位置", value: props.author.oneself.location },
+  { label: "出生", value: props.author.oneself.birthDate },
+  { label: "学校", value: props.author.oneself.university },
+  { label: "专业", value: props.author.oneself.major },
 ]);
 
 const universityProgress = computed(() => {
   const start = new Date(props.author.tenyear.start).getTime();
   const end = new Date(props.author.tenyear.end).getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-    return 0;
-  }
-
-  const now = Date.now();
-  return Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+  return Math.min(100, Math.max(0, ((Date.now() - start) / (end - start)) * 100));
 });
 
 const universityProgressLabel = computed(() => `${universityProgress.value.toFixed(1)}%`);
 
-const timeHour = new Date().getHours();
-const greeting = computed(() => {
-  if (timeHour < 6) return "夜深了 🌙，注意休息";
-  if (timeHour < 12) return "早上好 ☀️，元气满满";
-  if (timeHour < 14) return "中午好 ☀️，记得午休";
-  if (timeHour < 18) return "下午好 ☕，喝杯咖啡";
-  if (timeHour < 22) return "晚上好 🌆，放松一下";
-  return "夜深了 🌙，早点休息";
-});
+const hour = new Date().getHours();
+const greeting =
+  hour < 6 ? "夜深了 🌙，注意休息" :
+  hour < 12 ? "早上好 ☀️，元气满满" :
+  hour < 14 ? "中午好 ☀️，记得午休" :
+  hour < 18 ? "下午好 ☕，喝杯咖啡" :
+  hour < 22 ? "晚上好 🌆，放松一下" : "夜深了 🌙，早点休息";
 </script>
 
 <template>
@@ -63,12 +43,7 @@ const greeting = computed(() => {
             </div>
 
             <dl class="author-about__grid">
-              <div
-                v-for="item in identityItems"
-                :key="item.label"
-                class="author-about__item"
-                data-author-reveal
-              >
+              <div v-for="item in identityItems" :key="item.label" class="author-about__item" data-author-reveal>
                 <dt>{{ item.label }}</dt>
                 <dd>{{ item.value }}</dd>
               </div>
@@ -77,12 +52,8 @@ const greeting = computed(() => {
             <section class="author-about__progress" data-author-reveal>
               <div class="author-about__progress-head">
                 <div>
-                  <p class="author-about__progress-kicker">
-                    {{ props.author.tenyear.title }}
-                  </p>
-                  <p class="author-about__progress-copy">
-                    {{ props.author.tenyear.text }}
-                  </p>
+                  <p class="author-about__progress-kicker">{{ props.author.tenyear.title }}</p>
+                  <p class="author-about__progress-copy">{{ props.author.tenyear.text }}</p>
                 </div>
                 <strong>{{ universityProgressLabel }}</strong>
               </div>
@@ -109,17 +80,9 @@ const greeting = computed(() => {
 </template>
 
 <style scoped>
-.author-screen__panel--about {
-  justify-content: center;
-}
-
-.author-about__layout {
-  display: block;
-}
-
-.author-about__identity {
-  min-width: 0;
-}
+.author-screen__panel--about { justify-content: center; }
+.author-about__layout { display: block; }
+.author-about__identity { min-width: 0; }
 
 .author-about__progress-kicker {
   margin: 0 0 0.7rem;
@@ -129,13 +92,7 @@ const greeting = computed(() => {
   color: var(--stage-hint);
 }
 
-.author-about__greeting {
-  margin: 0;
-  font-size: 2.8rem;
-  line-height: 1.1;
-  font-weight: 700;
-  color: var(--stage-fg);
-}
+.author-about__greeting { margin: 0; font-size: 2.8rem; line-height: 1.1; font-weight: 700; color: var(--stage-fg); }
 
 .author-about__grid {
   display: grid;
@@ -144,47 +101,14 @@ const greeting = computed(() => {
   margin: 2rem 0 0;
 }
 
-.author-about__item {
-  padding-top: 1rem;
-  border-top: 1px solid var(--border-subtle);
-}
+.author-about__item { padding-top: 1rem; border-top: 1px solid var(--border-subtle); }
+.author-about__item dt { font-size: 0.72rem; letter-spacing: 0.2em; color: var(--stage-hint); }
+.author-about__item dd { margin: 0.68rem 0 0; font-size: 1.55rem; line-height: 1.24; color: var(--stage-fg); }
 
-.author-about__item dt {
-  font-size: 0.72rem;
-  letter-spacing: 0.2em;
-  color: var(--stage-hint);
-}
-
-.author-about__item dd {
-  margin: 0.68rem 0 0;
-  font-size: 1.55rem;
-  line-height: 1.24;
-  color: var(--stage-fg);
-}
-
-.author-about__progress {
-  margin-top: 2rem;
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 1.25rem;
-}
-
-.author-about__progress-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.author-about__progress-copy {
-  margin: 0;
-  color: var(--stage-hint-strong);
-}
-
-.author-about__progress-head strong {
-  font-size: 2rem;
-  line-height: 1;
-  color: var(--stage-fg);
-}
+.author-about__progress { margin-top: 2rem; border-top: 1px solid var(--border-subtle); padding-top: 1.25rem; }
+.author-about__progress-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.author-about__progress-copy { margin: 0; color: var(--stage-hint-strong); }
+.author-about__progress-head strong { font-size: 2rem; line-height: 1; color: var(--stage-fg); }
 
 .author-about__progress-track {
   overflow: hidden;
@@ -209,45 +133,12 @@ const greeting = computed(() => {
 }
 
 @media (max-width: 767px) {
-  .author-screen__panel--about {
-    overflow-y: auto;
-    max-height: 100%;
-  }
-
-  .author-about__layout {
-    display: block;
-  }
-
-  .author-about__name {
-    font-size: 3rem;
-  }
-
-  .author-about__greeting {
-    font-size: 1.7rem;
-  }
-
-  .author-about__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.6rem 0.8rem;
-    margin-top: 1rem;
-  }
-
-  .author-about__item {
-    padding-top: 0.6rem;
-  }
-
-  .author-about__item dd {
-    font-size: 1.1rem;
-    margin-top: 0.4rem;
-  }
-
-  .author-about__progress {
-    margin-top: 1.2rem;
-    padding-top: 0.8rem;
-  }
-
-  .author-about__progress-head strong {
-    font-size: 1.4rem;
-  }
+  .author-screen__panel--about { overflow-y: auto; max-height: 100%; }
+  .author-about__greeting { font-size: 1.7rem; }
+  .author-about__grid { gap: 0.6rem 0.8rem; margin-top: 1rem; }
+  .author-about__item { padding-top: 0.6rem; }
+  .author-about__item dd { font-size: 1.1rem; margin-top: 0.4rem; }
+  .author-about__progress { margin-top: 1.2rem; padding-top: 0.8rem; }
+  .author-about__progress-head strong { font-size: 1.4rem; }
 }
 </style>

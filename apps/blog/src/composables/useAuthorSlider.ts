@@ -1,12 +1,4 @@
-import {
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  shallowRef,
-  watch,
-  type Ref,
-  type ShallowRef,
-} from "vue";
+import { nextTick, onBeforeUnmount, onMounted, shallowRef, watch, type Ref, type ShallowRef } from "vue";
 import gsap from "gsap";
 
 interface UseAuthorSliderOptions {
@@ -16,281 +8,124 @@ interface UseAuthorSliderOptions {
   trackRef: Readonly<ShallowRef<HTMLElement | null>>;
 }
 
-const WHEEL_THRESHOLD = 42;
-const TOUCH_THRESHOLD = 56;
-const SLIDE_DURATION = 0.92;
-const SCROLL_EDGE_EPSILON = 1;
-
-interface ScrollableAncestorState {
+interface ScrollState {
   clientHeight: number;
   scrollHeight: number;
   scrollTop: number;
 }
 
-function getTargetElement(target: EventTarget | null) {
-  if (target instanceof Element) {
-    return target;
-  }
+const SLIDE_DURATION = 0.92;
 
-  return target instanceof Node ? target.parentElement : null;
-}
-
-function getScrollableAncestorStates(
-  target: EventTarget | null,
-  boundary: HTMLElement | null,
-): ScrollableAncestorState[] {
-  let element = getTargetElement(target);
-  if (!element || (boundary && !boundary.contains(element))) {
-    return [];
-  }
-
-  const states: ScrollableAncestorState[] = [];
-  while (element) {
-    const style = window.getComputedStyle(element);
-    const isScrollable = /^(auto|scroll|overlay)$/.test(style.overflowY);
-
-    if (isScrollable && element.scrollHeight > element.clientHeight + SCROLL_EDGE_EPSILON) {
-      states.push({
-        clientHeight: element.clientHeight,
-        scrollHeight: element.scrollHeight,
-        scrollTop: element.scrollTop,
-      });
+function getScrollableStates(target: EventTarget | null, boundary: HTMLElement | null): ScrollState[] {
+  let el: Element | null = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!el || (boundary && !boundary.contains(el))) return [];
+  const states: ScrollState[] = [];
+  while (el) {
+    if (/^(auto|scroll|overlay)$/.test(window.getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1) {
+      states.push({ clientHeight: el.clientHeight, scrollHeight: el.scrollHeight, scrollTop: el.scrollTop });
     }
-
-    if (element === boundary) {
-      break;
-    }
-    element = element.parentElement;
+    if (el === boundary) break;
+    el = el.parentElement;
   }
-
   return states;
 }
 
-function canScrollableStateConsumeGesture(state: ScrollableAncestorState, deltaY: number) {
-  if (deltaY > 0) {
-    const maxScrollTop = state.scrollHeight - state.clientHeight;
-    return state.scrollTop < maxScrollTop - SCROLL_EDGE_EPSILON;
-  }
+const canScrollConsume = (states: ScrollState[], deltaY: number) =>
+  states.some((s) => (deltaY > 0 ? s.scrollTop < s.scrollHeight - s.clientHeight - 1 : deltaY < 0 && s.scrollTop > 1));
 
-  return deltaY < 0 && state.scrollTop > SCROLL_EDGE_EPSILON;
-}
+export const stepAuthorSlideIndex = (current: number, dir: -1 | 1, total: number) =>
+  Math.max(0, Math.min(total - 1, current + dir));
 
-function canScrollableStatesConsumeGesture(states: ScrollableAncestorState[], deltaY: number) {
-  return states.some((state) => canScrollableStateConsumeGesture(state, deltaY));
-}
-
-export function stepAuthorSlideIndex(currentIndex: number, direction: -1 | 1, totalSlides: number) {
-  return Math.max(0, Math.min(totalSlides - 1, currentIndex + direction));
-}
-
-export function useAuthorSlider({
-  active,
-  initialIndex = 0,
-  viewportRef,
-  trackRef,
-}: UseAuthorSliderOptions) {
+export function useAuthorSlider({ active, initialIndex = 0, viewportRef, trackRef }: UseAuthorSliderOptions) {
   const activeIndex = shallowRef(0);
-
   let transitionTween: gsap.core.Tween | null = null;
   let gestureLocked = false;
   let touchStartY = 0;
   let touchStartTarget: EventTarget | null = null;
-  let touchStartScrollableStates: ScrollableAncestorState[] = [];
+  let touchScrollStates: ScrollState[] = [];
   let unlockTimer: number | null = null;
   let listenersReady = false;
   let wheelBound = false;
 
-  function isInteractionActive() {
-    return active?.value ?? true;
-  }
+  const isActive = () => active?.value ?? true;
+  const getSlides = () =>
+    trackRef.value ? Array.from(trackRef.value.querySelectorAll<HTMLElement>("[data-author-screen]")) : [];
 
-  // The wheel handler must be able to cancel slide gestures, so it cannot be
-  // passive. Keep it off while the cached panel is hidden: a non-passive
-  // window listener makes every scroll elsewhere wait on the main thread.
   function syncWheelListener() {
-    const shouldBind = listenersReady && isInteractionActive();
+    const shouldBind = listenersReady && isActive();
     if (shouldBind === wheelBound) return;
     wheelBound = shouldBind;
     if (shouldBind) window.addEventListener("wheel", handleWheel, { passive: false });
     else window.removeEventListener("wheel", handleWheel);
   }
 
-  function getSlides() {
-    if (!trackRef.value) {
-      return [] as HTMLElement[];
-    }
-
-    return Array.from(trackRef.value.querySelectorAll<HTMLElement>("[data-author-screen]"));
-  }
-
   function animateReveal(index: number) {
     const slide = getSlides()[index];
-    if (!slide) {
-      return;
-    }
-
-    const targets = Array.from(slide.querySelectorAll<HTMLElement>("[data-author-reveal]"));
-    if (targets.length === 0) {
-      return;
-    }
-
+    const targets = slide ? Array.from(slide.querySelectorAll<HTMLElement>("[data-author-reveal]")) : [];
+    if (!targets.length) return;
     gsap.killTweensOf(targets);
-    gsap.fromTo(
-      targets,
-      {
-        opacity: 0,
-        y: 30,
-      },
-      {
-        opacity: 1,
-        y: 0,
-        duration: 0.7,
-        stagger: 0.06,
-        ease: "power2.out",
-        overwrite: "auto",
-      },
-    );
+    gsap.fromTo(targets, { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.7, stagger: 0.06, ease: "power2.out", overwrite: "auto" });
   }
 
   function syncPosition(index: number, immediate = false) {
-    if (!trackRef.value) {
-      return;
-    }
-
+    if (!trackRef.value) return;
     transitionTween?.kill();
     gestureLocked = true;
     activeIndex.value = index;
-    if (unlockTimer !== null) {
-      window.clearTimeout(unlockTimer);
-      unlockTimer = null;
-    }
-
+    if (unlockTimer !== null) { window.clearTimeout(unlockTimer); unlockTimer = null; }
     transitionTween = gsap.to(trackRef.value, {
       yPercent: -100 * index,
       duration: immediate ? 0 : SLIDE_DURATION,
       ease: immediate ? "none" : "power3.inOut",
       overwrite: true,
-      onStart() {
-        animateReveal(index);
-      },
-      onComplete() {
-        transitionTween = null;
-      },
+      onStart: () => animateReveal(index),
+      onComplete: () => { transitionTween = null; },
     });
-
-    unlockTimer = window.setTimeout(
-      () => {
-        gestureLocked = false;
-        unlockTimer = null;
-      },
-      immediate ? 0 : Math.round(SLIDE_DURATION * 1000) + 60,
-    );
+    unlockTimer = window.setTimeout(() => { gestureLocked = false; unlockTimer = null; }, immediate ? 0 : Math.round(SLIDE_DURATION * 1000) + 60);
   }
 
   function goToSlide(index: number) {
     const slides = getSlides();
-    if (slides.length === 0) {
-      return;
-    }
-
-    const clampedIndex = Math.max(0, Math.min(slides.length - 1, index));
-    if (clampedIndex === activeIndex.value || gestureLocked) {
-      return;
-    }
-
-    syncPosition(clampedIndex);
+    if (!slides.length || gestureLocked) return;
+    const clamped = Math.max(0, Math.min(slides.length - 1, index));
+    if (clamped !== activeIndex.value) syncPosition(clamped);
   }
 
-  function step(direction: -1 | 1) {
+  function step(dir: -1 | 1) {
     const slides = getSlides();
-    if (slides.length === 0 || gestureLocked) {
-      return;
-    }
-
-    const nextIndex = stepAuthorSlideIndex(activeIndex.value, direction, slides.length);
-
-    if (nextIndex === activeIndex.value) {
-      return;
-    }
-
-    syncPosition(nextIndex);
+    if (!slides.length || gestureLocked) return;
+    const next = stepAuthorSlideIndex(activeIndex.value, dir, slides.length);
+    if (next !== activeIndex.value) syncPosition(next);
   }
 
   function handleWheel(event: WheelEvent) {
-    if (!isInteractionActive()) {
-      return;
-    }
-
-    if (Math.abs(event.deltaY) < WHEEL_THRESHOLD) {
-      return;
-    }
-
-    const scrollableStates = getScrollableAncestorStates(event.target, viewportRef.value);
-    if (canScrollableStatesConsumeGesture(scrollableStates, event.deltaY)) {
-      return;
-    }
-
+    if (!isActive() || Math.abs(event.deltaY) < 42) return;
+    if (canScrollConsume(getScrollableStates(event.target, viewportRef.value), event.deltaY)) return;
     event.preventDefault();
     step(event.deltaY > 0 ? 1 : -1);
   }
 
   function handleTouchStart(event: TouchEvent) {
-    if (!isInteractionActive()) {
-      touchStartTarget = null;
-      touchStartScrollableStates = [];
-      return;
-    }
-
+    if (!isActive()) { touchStartTarget = null; touchScrollStates = []; return; }
     touchStartY = event.touches[0]?.clientY ?? 0;
     touchStartTarget = event.target;
-    touchStartScrollableStates = getScrollableAncestorStates(event.target, viewportRef.value);
+    touchScrollStates = getScrollableStates(event.target, viewportRef.value);
   }
 
   function handleTouchEnd(event: TouchEvent) {
-    if (!isInteractionActive()) {
-      touchStartTarget = null;
-      touchStartScrollableStates = [];
-      return;
-    }
-
     const target = touchStartTarget;
-    const scrollableStates = touchStartScrollableStates;
+    const states = touchScrollStates;
     touchStartTarget = null;
-    touchStartScrollableStates = [];
-
-    // If the touch started on a physics capsule, the user was dragging it — suppress page navigation.
-    if (target instanceof Element && target.closest("[data-author-capsule]")) {
-      return;
-    }
-
-    const touchEndY = event.changedTouches[0]?.clientY ?? touchStartY;
-    const deltaY = touchStartY - touchEndY;
-    if (Math.abs(deltaY) < TOUCH_THRESHOLD) {
-      return;
-    }
-
-    if (canScrollableStatesConsumeGesture(scrollableStates, deltaY)) {
-      return;
-    }
-
-    step(deltaY > 0 ? 1 : -1);
+    touchScrollStates = [];
+    if (!isActive() || (target instanceof Element && target.closest("[data-author-capsule]"))) return;
+    const deltaY = touchStartY - (event.changedTouches[0]?.clientY ?? touchStartY);
+    if (Math.abs(deltaY) >= 56 && !canScrollConsume(states, deltaY)) step(deltaY > 0 ? 1 : -1);
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if (!isInteractionActive()) {
-      return;
-    }
-
-    if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === " ") {
-      event.preventDefault();
-      step(1);
-      return;
-    }
-
-    if (event.key === "ArrowUp" || event.key === "PageUp") {
-      event.preventDefault();
-      step(-1);
-    }
+    if (!isActive()) return;
+    if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === " ") { event.preventDefault(); step(1); }
+    else if (event.key === "ArrowUp" || event.key === "PageUp") { event.preventDefault(); step(-1); }
   }
 
   function cleanup() {
@@ -298,12 +133,8 @@ export function useAuthorSlider({
     transitionTween = null;
     gestureLocked = false;
     touchStartTarget = null;
-    touchStartScrollableStates = [];
-    if (unlockTimer !== null) {
-      window.clearTimeout(unlockTimer);
-      unlockTimer = null;
-    }
-
+    touchScrollStates = [];
+    if (unlockTimer !== null) { window.clearTimeout(unlockTimer); unlockTimer = null; }
     listenersReady = false;
     syncWheelListener();
     window.removeEventListener("touchstart", handleTouchStart);
@@ -313,23 +144,12 @@ export function useAuthorSlider({
 
   async function setup() {
     await nextTick();
-
-    const viewport = viewportRef.value;
-    const track = trackRef.value;
-    if (!viewport || !track) {
-      return;
-    }
-
+    if (!viewportRef.value || !trackRef.value) return;
     cleanup();
-    const initialSlides = getSlides();
-    const clampedInitialIndex = Math.max(
-      0,
-      Math.min(initialSlides.length - 1, Math.trunc(initialIndex)),
-    );
-    activeIndex.value = clampedInitialIndex;
-    gsap.set(track, { yPercent: -100 * clampedInitialIndex });
-    animateReveal(clampedInitialIndex);
-
+    const initial = Math.max(0, Math.min(getSlides().length - 1, Math.trunc(initialIndex)));
+    activeIndex.value = initial;
+    gsap.set(trackRef.value, { yPercent: -100 * initial });
+    animateReveal(initial);
     listenersReady = true;
     syncWheelListener();
     window.addEventListener("touchstart", handleTouchStart, { passive: true });
@@ -337,18 +157,9 @@ export function useAuthorSlider({
     window.addEventListener("keydown", handleKeydown);
   }
 
-  onMounted(() => {
-    void setup();
-  });
-
+  onMounted(() => void setup());
   if (active) watch(active, syncWheelListener);
+  onBeforeUnmount(cleanup);
 
-  onBeforeUnmount(() => {
-    cleanup();
-  });
-
-  return {
-    activeIndex,
-    goToSlide,
-  };
+  return { activeIndex, goToSlide };
 }

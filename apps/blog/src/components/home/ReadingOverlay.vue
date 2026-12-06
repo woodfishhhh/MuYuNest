@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "@/assets/article-rendering.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 
 import ArticleContent from "@/components/article/ArticleContent.vue";
