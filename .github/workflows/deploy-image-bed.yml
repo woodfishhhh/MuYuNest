@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 defaults:
   run:
@@ -33,6 +32,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     concurrency:
       group: image-bed-build-${{ github.ref }}
       cancel-in-progress: false
@@ -96,15 +98,20 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy:
-    name: Deploy to VPS
+  trigger-vps:
+    name: Upload release to VPS
     if: github.ref == 'refs/heads/main'
     needs: [build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 25
+    permissions:
+      contents: read
     concurrency:
       group: prod-vps-deploy
       cancel-in-progress: false
+    outputs:
+      release_sha: ${{ steps.upload.outputs.release_sha }}
+      run_marker: ${{ steps.upload.outputs.run_marker }}
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -134,6 +141,7 @@ jobs:
         run: bash deploy/configure-blog-ssh.sh
 
       - name: Upload release to the restricted inbox
+        id: upload
         timeout-minutes: 20
         env:
           SSH_DEST: imgbed-deploy@${{ secrets.SSH_HOST }}
@@ -141,15 +149,34 @@ jobs:
           bash deploy/retry-ssh.sh --attempts 6 --base-delay 15 --max-delay 180 --jitter 10 -- \
             timeout 600s rsync -rtz --delete --timeout=120 apps/image-bed-web/dist/ "$SSH_DEST:web/"
           sleep 2
-          printf '%s %s.%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/READY"
+          run_marker="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          printf '%s %s\n' "$GITHUB_SHA" "$run_marker" > "$RUNNER_TEMP/READY"
           bash deploy/retry-ssh.sh --attempts 6 --base-delay 15 --max-delay 180 --jitter 10 -- \
             timeout 120s rsync --timeout=60 "$RUNNER_TEMP/READY" "$SSH_DEST:READY"
+          {
+            printf 'release_sha=%s\n' "$GITHUB_SHA"
+            printf 'run_marker=%s\n' "$run_marker"
+          } >> "$GITHUB_OUTPUT"
 
+  verify-live:
+    name: Verify live activation
+    if: github.ref == 'refs/heads/main'
+    needs: [trigger-vps]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      RELEASE_SHA: ${{ needs.trigger-vps.outputs.release_sha }}
+      RUN_MARKER: ${{ needs.trigger-vps.outputs.run_marker }}
+
+    steps:
       - name: Verify activation and live revisions
-        timeout-minutes: 48
+        timeout-minutes: 50
         run: |
           base=https://img.woodfish.site
-          release="$GITHUB_SHA $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          release="${RELEASE_SHA} ${RUN_MARKER}"
           status=""
           last_status_note="not yet queried"
           poll_interval=10
@@ -168,7 +195,7 @@ jobs:
           }
 
           while (( SECONDS < deadline )); do
-            if status=$(curl -fsS --max-time 10 "$base/admin/DEPLOY_STATUS?run=$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" 2>/dev/null); then
+            if status=$(curl -fsS --max-time 10 "$base/admin/DEPLOY_STATUS?run=${RUN_MARKER}" 2>/dev/null); then
               last_status_note="$status"
               case "$status" in
                 "$release ok") break ;;
@@ -193,6 +220,6 @@ jobs:
           html=$(curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/admin/")
           grep -Fq '<title>Muyu Admin</title>' <<< "$html"
           grep -Fq '/admin/assets/' <<< "$html"
-          test "$(curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/admin/REVISION?sha=$GITHUB_SHA")" = "$GITHUB_SHA"
-          curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/api/health?sha=$GITHUB_SHA" |
-            jq -e --arg sha "$GITHUB_SHA" '.db == "ok" and .service == "ok" and .revision == $sha'
+          test "$(curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/admin/REVISION?sha=${RELEASE_SHA}")" = "$RELEASE_SHA"
+          curl -fsS --max-time 15 --retry 3 --retry-delay 3 "$base/api/health?sha=${RELEASE_SHA}" |
+            jq -e --arg sha "$RELEASE_SHA" '.db == "ok" and .service == "ok" and .revision == $sha'
