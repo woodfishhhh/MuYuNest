@@ -43,7 +43,7 @@ export default defineNuxtConfig({
   css: ["~/assets/main.css", "~/assets/nprogress.css"],
   postcss: { plugins: { "@tailwindcss/postcss": {} } },
   app: {
-    baseURL,
+    baseURL: process.env.NUXT_APP_BASE_URL || "/",
     buildAssetsDir: "assets",
     pageTransition: false,
     layoutTransition: false,
@@ -112,7 +112,7 @@ body { background-color: var(--stage-bg); color: var(--stage-fg); margin: 0; }
       cleanupOutdatedCaches: true,
       clientsClaim: true,
       skipWaiting: true,
-      navigateFallback: baseURL,
+      navigateFallback: process.env.NUXT_APP_BASE_URL || "/",
       globPatterns: ["index.html", "**/*.{js,css,svg,png,jpg,webp,ico,woff,woff2}"],
       globIgnores: ["content/**/*", "content-assets/**/*", "imported-assets/**/*", "remote-assets/**/*", "**/*.webp"],
       navigateFallbackDenylist: [

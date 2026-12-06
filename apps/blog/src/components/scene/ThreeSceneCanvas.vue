@@ -732,15 +732,21 @@ onMounted(async () => {
     updateWorksOrbitCards(elapsed, delta);
 
     if (!store.isFocusing && store.mode === "works" && supportsWorksOrbit.value && worksOrbitCards?.group.visible) {
-      raycaster.setFromCamera(pointer, threeScene.camera);
-      const worksHit = worksOrbitCards.pick(raycaster, pointer);
-      const hoverHit = worksOrbitCards.pickHover(raycaster, pointer);
-      worksOrbitCards.setHovered(hoverHit);
-      syncWorksMagneticPointerTarget(worksHit);
-      cardHovered.value = !!hoverHit || worksOrbitCards.isInteracting();
-      cardActionHovered.value = !!worksHit;
-      cardGrabActive.value = worksOrbitCards.isInteracting();
-    } else {
+      if (pointerInsideCanvas || worksOrbitCards.isInteracting()) {
+        raycaster.setFromCamera(pointer, threeScene.camera);
+        const worksHit = worksOrbitCards.pick(raycaster, pointer);
+        const hoverHit = worksOrbitCards.pickHover(raycaster, pointer);
+        worksOrbitCards.setHovered(hoverHit);
+        syncWorksMagneticPointerTarget(worksHit);
+        cardHovered.value = !!hoverHit || worksOrbitCards.isInteracting();
+        cardActionHovered.value = !!worksHit;
+        cardGrabActive.value = worksOrbitCards.isInteracting();
+      } else if (cardHovered.value || cardActionHovered.value || cardGrabActive.value) {
+        worksOrbitCards.setHovered(null);
+        clearSceneMagneticPointerTarget();
+        clearWorkCardFlags();
+      }
+    } else if (worksOrbitCards || cardHovered.value || cardActionHovered.value || cardGrabActive.value) {
       worksOrbitCards?.setHovered(null);
       clearSceneMagneticPointerTarget();
       clearWorkCardFlags();

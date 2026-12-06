@@ -4,13 +4,8 @@ import { loadAuthorProfile } from "@/content/author";
 import { loadFriendLinks } from "@/content/friends";
 import { getPostSummaries } from "@/content/posts";
 import { getWorkProjects } from "@/content/works";
-import type {
-  AuthorProfileData,
-  FriendLinkData,
-  PostSummary,
-  WorkProjectData,
-} from "@/types/content";
 import type { SiteMode } from "@/stores/site";
+import type { AuthorProfileData, FriendLinkData, PostSummary, WorkProjectData } from "@/types/content";
 
 export function useHomePanels(mode: Ref<SiteMode>) {
   const posts = shallowRef<PostSummary[]>([]);
@@ -23,74 +18,35 @@ export function useHomePanels(mode: Ref<SiteMode>) {
   const isFriendLinksLoading = shallowRef(false);
 
   async function ensurePostsLoaded() {
-    if (posts.value.length > 0 || isPostsLoading.value) {
-      return;
-    }
-
+    if (posts.value.length > 0 || isPostsLoading.value) return;
     isPostsLoading.value = true;
     postsLoadFailed.value = false;
-    try {
-      posts.value = await getPostSummaries();
-    } catch {
-      postsLoadFailed.value = true;
-    } finally {
-      isPostsLoading.value = false;
-    }
+    try { posts.value = await getPostSummaries(); }
+    catch { postsLoadFailed.value = true; }
+    finally { isPostsLoading.value = false; }
   }
 
   async function ensureAuthorLoaded() {
-    if (author.value || isAuthorLoading.value) {
-      return;
-    }
-
+    if (author.value || isAuthorLoading.value) return;
     isAuthorLoading.value = true;
-    try {
-      author.value = await loadAuthorProfile();
-    } finally {
-      isAuthorLoading.value = false;
-    }
+    try { author.value = await loadAuthorProfile(); } finally { isAuthorLoading.value = false; }
   }
 
   async function ensureFriendLinksLoaded() {
-    if (friendLinks.value.length > 0 || isFriendLinksLoading.value) {
-      return;
-    }
-
+    if (friendLinks.value.length > 0 || isFriendLinksLoading.value) return;
     isFriendLinksLoading.value = true;
-    try {
-      friendLinks.value = await loadFriendLinks();
-    } finally {
-      isFriendLinksLoading.value = false;
-    }
+    try { friendLinks.value = await loadFriendLinks(); } finally { isFriendLinksLoading.value = false; }
   }
 
   watch(
     () => mode.value,
     (nextMode) => {
-      if (nextMode === "blog") {
-        void ensurePostsLoaded();
-      }
-
-      if (nextMode === "author") {
-        void ensureAuthorLoaded();
-      }
-
-      if (nextMode === "friend") {
-        void ensureFriendLinksLoaded();
-      }
+      if (nextMode === "blog") void ensurePostsLoaded();
+      else if (nextMode === "author") void ensureAuthorLoaded();
+      else if (nextMode === "friend") void ensureFriendLinksLoaded();
     },
     { immediate: true },
   );
 
-  return {
-    posts,
-    author,
-    friendLinks,
-    works,
-    isPostsLoading,
-    postsLoadFailed,
-    retryPosts: ensurePostsLoaded,
-    isAuthorLoading,
-    isFriendLinksLoading,
-  };
+  return { posts, author, friendLinks, works, isPostsLoading, postsLoadFailed, retryPosts: ensurePostsLoaded, isAuthorLoading, isFriendLinksLoading };
 }
