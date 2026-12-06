@@ -42,6 +42,7 @@ export async function generateContent(options: GenerateContentOptions = {}): Pro
     : undefined;
 
   const siteContent = await buildSiteContent({
+    contentRoot: paths.contentRoot,
     sourceProjectRoot: paths.appRoot,
     targetPublicDir: paths.publicRoot,
     siteBasePath,

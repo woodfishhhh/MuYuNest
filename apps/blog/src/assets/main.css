@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source "../";
 
 @theme {
   --font-sans: Consolas, "YouYuan", "幼圆", "Microsoft YaHei", monospace;

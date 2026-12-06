@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import "@/assets/docs.css";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { useRoute } from "vue-router";
 
@@ -23,8 +22,11 @@ const group = computed(() => {
 });
 const { searchQuery, selectedType, selectedCategory, selectedTag, sortKey, filters, hasActiveFilters, clearFilters } = useBlogQueryState();
 const facets = computed(() => buildBlogFacets(posts.value));
-const scopePosts = computed(() => group.value?.posts ?? topic.value?.groups.flatMap((item) => item.posts) ?? posts.value);
-const results = computed(() => filterBlogPosts(sortBlogPosts(scopePosts.value, sortKey.value), filters.value));
+const scopePosts = computed(
+  () => group.value?.posts ?? topic.value?.groups.flatMap((item) => item.posts) ?? posts.value,
+);
+const orderedPosts = computed(() => sortBlogPosts(scopePosts.value, sortKey.value));
+const results = computed(() => filterBlogPosts(orderedPosts.value, filters.value));
 const title = computed(() => group.value?.title ?? topic.value?.title ?? "知识库");
 const overviewSections = computed(() =>
   (topic.value ? topic.value.groups : navigation.value).map((item) => ({ id: item.id, title: item.title })),

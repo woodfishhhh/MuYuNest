@@ -10,7 +10,7 @@ const { theme, toggleThemeSync } = useTheme();
 <template>
   <main class="card-collection">
     <header>
-      <NuxtLink to="/">← 返回首页</NuxtLink>
+      <RouterLink to="/">← 返回首页</RouterLink>
       <button type="button" @click="toggleThemeSync">{{ theme === 'night' ? '切到白天' : '切到夜晚' }}</button>
       <p>拾光</p>
       <h1>诗句与相片</h1>

@@ -92,7 +92,7 @@ watch([modes, mode, seed, theme, geometry, cards], () => {
 <template>
   <main class="star-lab" :class="{ 'is-day': theme === 'day' }" :data-cluster-mode="collect ? 'collect' : 'roam'" :data-star-mode="mode" :data-cluster-reference="reference">
     <header class="lab-topbar">
-      <div class="lab-brand"><NuxtLink to="/" aria-label="回到首页">拾光<span aria-hidden="true">↗</span></NuxtLink><span class="brand-divider" /><span>星光实验室<small>STAR MOTION LAB</small></span></div>
+      <div class="lab-brand"><RouterLink to="/" aria-label="回到首页">拾光<span aria-hidden="true">↗</span></RouterLink><span class="brand-divider" /><span>星光实验室<small>STAR MOTION LAB</small></span></div>
       <div class="view-tools">
         <button type="button" :aria-pressed="reference" @click="reference = !reference; collect = true">{{ reference ? '返回调节' : '对照原版' }}</button>
         <button type="button" :aria-pressed="paused" @click="paused = !paused">{{ paused ? '继续' : '暂停' }}</button>

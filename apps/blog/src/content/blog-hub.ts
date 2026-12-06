@@ -25,12 +25,16 @@ interface SearchDoc {
   full: string;
 }
 
-interface CollectionIndex {
-  length: number;
+interface FacetBuckets {
   facets: BlogFacets;
   byType: Map<string, PostSummary[]>;
   byCategory: Map<string, PostSummary[]>;
   byTag: Map<string, PostSummary[]>;
+}
+
+interface CollectionIndex {
+  length: number;
+  facetBuckets?: FacetBuckets;
   sorted: Partial<Record<BlogSortKey, PostSummary[]>>;
   queryCache: Map<string, PostSummary[]>;
 }
@@ -74,38 +78,49 @@ function addToBucket(map: Map<string, PostSummary[]>, rawKey: string, post: Post
 
 function bucketsToFacets(map: Map<string, PostSummary[]>): BlogFacet[] {
   const facets: BlogFacet[] = [];
-  for (const [value, list] of map) facets.push({ value, count: list.length });
+  for (const [value, list] of map) {
+    facets.push({ value, count: list.length });
+  }
   return facets.sort((a, b) => b.count - a.count);
 }
 
 function getCollectionIndex(posts: PostSummary[]): CollectionIndex {
-  const cached = collectionIndices.get(posts);
-  if (cached && cached.length === posts.length) return cached;
-
-  const byType = new Map<string, PostSummary[]>();
-  const byCategory = new Map<string, PostSummary[]>();
-  const byTag = new Map<string, PostSummary[]>();
-  for (const post of posts) {
-    addToBucket(byType, post.type, post);
-    for (const cat of post.categories) addToBucket(byCategory, cat, post);
-    for (const tag of post.tags) addToBucket(byTag, tag, post);
+  let index = collectionIndices.get(posts);
+  if (!index || index.length !== posts.length) {
+    index = {
+      length: posts.length,
+      sorted: {},
+      queryCache: new Map(),
+    };
+    collectionIndices.set(posts, index);
   }
-
-  const index: CollectionIndex = {
-    length: posts.length,
-    facets: {
-      types: bucketsToFacets(byType),
-      categories: bucketsToFacets(byCategory),
-      tags: bucketsToFacets(byTag),
-    },
-    byType,
-    byCategory,
-    byTag,
-    sorted: {},
-    queryCache: new Map(),
-  };
-  collectionIndices.set(posts, index);
   return index;
+}
+
+function getFacetBuckets(posts: PostSummary[], index: CollectionIndex): FacetBuckets {
+  if (!index.facetBuckets) {
+    const byType = new Map<string, PostSummary[]>();
+    const byCategory = new Map<string, PostSummary[]>();
+    const byTag = new Map<string, PostSummary[]>();
+
+    for (const post of posts) {
+      addToBucket(byType, post.type, post);
+      for (const cat of post.categories) addToBucket(byCategory, cat, post);
+      for (const tag of post.tags) addToBucket(byTag, tag, post);
+    }
+
+    index.facetBuckets = {
+      facets: {
+        types: bucketsToFacets(byType),
+        categories: bucketsToFacets(byCategory),
+        tags: bucketsToFacets(byTag),
+      },
+      byType,
+      byCategory,
+      byTag,
+    };
+  }
+  return index.facetBuckets;
 }
 
 export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {}) {
@@ -114,29 +129,36 @@ export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {})
   const selectedCategory = filters.category?.trim() ?? "";
   const selectedTag = filters.tag?.trim() ?? "";
 
-  if (!query && !selectedType && !selectedCategory && !selectedTag) return [...posts];
+  if (!query && !selectedType && !selectedCategory && !selectedTag) {
+    return [...posts];
+  }
 
   const index = getCollectionIndex(posts);
   const cacheKey = `${selectedType}\0${selectedCategory}\0${selectedTag}\0${query}`;
   const cachedResult = index.queryCache.get(cacheKey);
-  if (cachedResult) return [...cachedResult];
+  if (cachedResult) {
+    return [...cachedResult];
+  }
 
-  // Start from the smallest matching facet bucket for O(1) candidate narrowing.
+  // Only build facet maps when a facet filter is actually active.
   let candidates: PostSummary[] = posts;
-  if (selectedType) {
-    const bucket = index.byType.get(selectedType);
-    if (!bucket) return [];
-    if (bucket.length < candidates.length) candidates = bucket;
-  }
-  if (selectedCategory) {
-    const bucket = index.byCategory.get(selectedCategory);
-    if (!bucket) return [];
-    if (bucket.length < candidates.length) candidates = bucket;
-  }
-  if (selectedTag) {
-    const bucket = index.byTag.get(selectedTag);
-    if (!bucket) return [];
-    if (bucket.length < candidates.length) candidates = bucket;
+  if (selectedType || selectedCategory || selectedTag) {
+    const buckets = getFacetBuckets(posts, index);
+    if (selectedType) {
+      const bucket = buckets.byType.get(selectedType);
+      if (!bucket) return [];
+      if (bucket.length < candidates.length) candidates = bucket;
+    }
+    if (selectedCategory) {
+      const bucket = buckets.byCategory.get(selectedCategory);
+      if (!bucket) return [];
+      if (bucket.length < candidates.length) candidates = bucket;
+    }
+    if (selectedTag) {
+      const bucket = buckets.byTag.get(selectedTag);
+      if (!bucket) return [];
+      if (bucket.length < candidates.length) candidates = bucket;
+    }
   }
 
   const terms = query ? query.split(" ") : [];
@@ -154,7 +176,10 @@ export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {})
     }
     return true;
   });
-  if (index.queryCache.size >= 64) index.queryCache.clear();
+
+  if (index.queryCache.size >= 64) {
+    index.queryCache.clear();
+  }
   index.queryCache.set(cacheKey, result);
   return [...result];
 }
@@ -166,7 +191,10 @@ export function sortBlogPosts(posts: PostSummary[], sortKey: BlogSortKey = "late
     cached = [...posts].sort((left, right) => {
       if (sortKey === "oldest") return publishedTime(left) - publishedTime(right);
       if (sortKey === "reading-time") {
-        return right.readingMinutes - left.readingMinutes || publishedTime(right) - publishedTime(left);
+        return (
+          right.readingMinutes - left.readingMinutes ||
+          publishedTime(right) - publishedTime(left)
+        );
       }
       if (sortKey === "alphabetical") return titleCollator.compare(left.title, right.title);
       return publishedTime(right) - publishedTime(left);
@@ -177,7 +205,7 @@ export function sortBlogPosts(posts: PostSummary[], sortKey: BlogSortKey = "late
 }
 
 export function buildBlogFacets(posts: PostSummary[]): BlogFacets {
-  return getCollectionIndex(posts).facets;
+  return getFacetBuckets(posts, getCollectionIndex(posts)).facets;
 }
 
 function normalizeQuery(value: string | undefined) {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import matter from "gray-matter";
 import yaml from "js-yaml";
@@ -71,7 +72,32 @@ interface CachedArticleRender {
   diagnostics: RenderDiagnostic[];
 }
 
-const RENDER_CACHE_VERSION = "v1-singleton-renderer";
+let renderFingerprintPromise: Promise<string> | null = null;
+
+function getRenderCacheFingerprint(): Promise<string> {
+  if (!renderFingerprintPromise) {
+    renderFingerprintPromise = (async () => {
+      const currentFile = fileURLToPath(import.meta.url);
+      const currentDir = path.dirname(currentFile);
+      const ext = path.extname(currentFile);
+      const inputs = [
+        currentFile,
+        path.join(currentDir, `markdown-renderer${ext}`),
+        path.join(currentDir, `render-sanitizer${ext}`),
+        path.resolve(currentDir, "..", "..", "package.json"),
+      ];
+      const hash = createHash("sha256");
+      const contents = await Promise.all(inputs.map((file) => safeReadFile(file)));
+      for (const content of contents) {
+        hash.update(content);
+        hash.update("\0");
+      }
+      return hash.digest("hex").slice(0, 16);
+    })();
+  }
+  return renderFingerprintPromise;
+}
+
 const excerptMd = new MarkdownIt({ html: true });
 const cjkCharPattern = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 const dateFormatter = new Intl.DateTimeFormat("en", { day: "2-digit", month: "short", timeZone: "UTC", year: "numeric" });
@@ -303,7 +329,7 @@ export async function buildSiteContent(options: BuildSiteContentOptions): Promis
   const configPath = path.join(contentRoot, "source", "blog", "_config.yml");
   const targetPublicDir = options.targetPublicDir ?? path.join(sourceProjectRoot, "public");
 
-  const [legacyEntries, markdownFiles, rawCache] = await Promise.all([
+  const [legacyEntries, markdownFiles, rawCache, renderFingerprint] = await Promise.all([
     readdir(legacyPostsRoot, { withFileTypes: true })
       .then((dirs) => Promise.all(dirs.filter((d) => d.isDirectory()).map(async (d) => {
         const rawMarkdown = await readFile(path.join(legacyPostsRoot, d.name, "index.md"), "utf8");
@@ -315,6 +341,7 @@ export async function buildSiteContent(options: BuildSiteContentOptions): Promis
     options.cacheFilePath
       ? readFile(options.cacheFilePath, "utf8").then((raw) => { const p = JSON.parse(raw) as unknown; return p && typeof p === "object" ? (p as Record<string, CachedArticleRender>) : {}; }).catch(() => ({} as Record<string, CachedArticleRender>))
       : Promise.resolve<Record<string, CachedArticleRender>>({}),
+    options.cacheFilePath ? getRenderCacheFingerprint() : Promise.resolve(""),
   ]);
 
   const legacyIndex = buildLegacySlugIndex(legacyEntries);
@@ -348,7 +375,21 @@ export async function buildSiteContent(options: BuildSiteContentOptions): Promis
     const lineOffset = sourceOffset >= 0 ? rawMarkdown.slice(0, sourceOffset).split("\n").length - 1 : 0;
 
     const cacheKey = options.cacheFilePath
-      ? createHash("sha256").update(JSON.stringify([RENDER_CACHE_VERSION, sourceFileRel, slugResult.canonicalSlug, title, postType, categories, tags, lineOffset, rewritten.markdown])).digest("hex")
+      ? createHash("sha256")
+          .update(
+            JSON.stringify([
+              renderFingerprint,
+              sourceFileRel,
+              slugResult.canonicalSlug,
+              title,
+              postType,
+              categories,
+              tags,
+              lineOffset,
+              rewritten.markdown,
+            ]),
+          )
+          .digest("hex")
       : "";
 
     let cached = cacheKey ? rawCache[cacheKey] : undefined;

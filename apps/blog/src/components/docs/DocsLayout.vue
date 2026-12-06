@@ -3,6 +3,7 @@ const scrollPositions = new Map<string, number>();
 let sidebarScroll = 0;
 </script>
 <script setup lang="ts">
+import "@/assets/docs.css";
 import { nextTick, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import gsap from "gsap";

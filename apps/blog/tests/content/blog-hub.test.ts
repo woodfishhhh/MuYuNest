@@ -95,4 +95,14 @@ describe("blog-hub", () => {
       "notes-observability",
     ]);
   });
+
+  it("caches repeated keystroke queries on the same sorted array without leaking mutable references", () => {
+    const ordered = sortBlogPosts(posts, "latest");
+    const first = filterBlogPosts(ordered, { query: "AJAX" });
+    const second = filterBlogPosts(ordered, { query: "AJAX" });
+    expect(first).toEqual(second);
+    expect(first).not.toBe(second);
+    first.push(posts[1]!);
+    expect(filterBlogPosts(ordered, { query: "AJAX" })).toHaveLength(1);
+  });
 });
