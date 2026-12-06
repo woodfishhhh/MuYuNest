@@ -6,43 +6,36 @@ let sidebarScroll = 0;
 import { nextTick, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import gsap from "gsap";
-import { docsScrollKey } from "@/composables/useDocsPage";
+
 import { useDocsMotion } from "@/composables/useDocsMotion";
+import { docsScrollKey } from "@/composables/useDocsPage";
+import type { DocsTopic } from "@/content/docs-navigation";
 import { reducedDocsMotion } from "@/motion/docs-motion";
 import DocsTree from "./DocsTree.vue";
-import type { DocsTopic } from "@/content/docs-navigation";
 
-const props = withDefaults(defineProps<{ topics: DocsTopic[]; currentSlug?: string; ready?: boolean }>(), {
-  ready: true,
-});
-const root = useTemplateRef<HTMLElement>("root");
-const sidebar = useTemplateRef<HTMLElement>("sidebar");
-const { brief } = useDocsMotion(root, () => props.ready);
-watch(
-  () => props.ready,
-  async (ready) => {
-    if (ready && brief) {
-      await nextTick();
-      if (sidebar.value) sidebar.value.scrollTo({ top: sidebarScroll, behavior: "instant" });
-    }
-  },
-  { flush: "post" },
-);
+const props = withDefaults(defineProps<{ topics: DocsTopic[]; currentSlug?: string; ready?: boolean }>(), { ready: true });
 const emit = defineEmits<{ scroll: [container: HTMLElement] }>();
 const route = useRoute();
 const router = useRouter();
+const root = useTemplateRef<HTMLElement>("root");
+const sidebar = useTemplateRef<HTMLElement>("sidebar");
 const scrollContainer = useTemplateRef<HTMLElement>("scrollContainer");
-provide(docsScrollKey, scrollContainer);
 const drawer = useTemplateRef<HTMLDialogElement>("drawer");
 const menuButton = useTemplateRef<HTMLButtonElement>("menuButton");
 const search = ref(String(route.query.q ?? ""));
+const { brief } = useDocsMotion(root, () => props.ready);
+provide(docsScrollKey, scrollContainer);
+
 let restoreFrame = 0;
 let initialKey = route.fullPath;
+let drawerMotion: gsap.core.Timeline | null = null;
+
 function onScroll() {
   if (!scrollContainer.value) return;
   scrollPositions.set(route.fullPath, scrollContainer.value.scrollTop);
   emit("scroll", scrollContainer.value);
 }
+
 function restoreScroll() {
   let attempts = 0;
   const target = scrollPositions.get(initialKey) ?? 0;
@@ -54,61 +47,45 @@ function restoreScroll() {
   };
   restoreFrame = requestAnimationFrame(restore);
 }
-let drawerMotion: gsap.core.Timeline | null = null;
+
 function openDrawer() {
   const el = drawer.value;
   if (!el) return;
   drawerMotion?.kill();
   const reopening = el.open;
   if (!reopening) el.showModal();
-  if (reducedDocsMotion()) {
-    gsap.set([el, ...el.querySelectorAll(".docs-tree__topic")], { clearProps: "all" });
-    return;
-  }
+  if (reducedDocsMotion()) { gsap.set([el, ...el.querySelectorAll(".docs-tree__topic")], { clearProps: "all" }); return; }
   if (!reopening) gsap.set(el, { xPercent: -100, opacity: 1, "--drawer-backdrop": 0 });
-  drawerMotion = gsap
-    .timeline()
+  drawerMotion = gsap.timeline()
     .to(el, { xPercent: 0, "--drawer-backdrop": 1, duration: 0.48, ease: "back.out(0.35)" })
-    .fromTo(
-      el.querySelectorAll(".docs-tree__topic"),
-      { x: -18, opacity: 0 },
-      { x: 0, opacity: 1, duration: 0.3, stagger: 0.025, clearProps: "opacity,transform" },
-      0.1,
-    );
+    .fromTo(el.querySelectorAll(".docs-tree__topic"), { x: -18, opacity: 0 }, { x: 0, opacity: 1, duration: 0.3, stagger: 0.025, clearProps: "opacity,transform" }, 0.1);
 }
+
 function closeDrawer(immediate = false) {
   const el = drawer.value;
   if (!el?.open) return;
   drawerMotion?.kill();
-  const finish = () => {
-    el.close();
-    gsap.set([el, ...el.querySelectorAll(".docs-tree__topic")], { clearProps: "all" });
-  };
-  if (immediate || reducedDocsMotion()) {
-    finish();
-    return;
-  }
-  drawerMotion = gsap
-    .timeline({ onComplete: finish })
-    .to(el, { xPercent: -100, "--drawer-backdrop": 0, duration: 0.24, ease: "power3.in" });
+  const finish = () => { el.close(); gsap.set([el, ...el.querySelectorAll(".docs-tree__topic")], { clearProps: "all" }); };
+  if (immediate || reducedDocsMotion()) { finish(); return; }
+  drawerMotion = gsap.timeline({ onComplete: finish }).to(el, { xPercent: -100, "--drawer-backdrop": 0, duration: 0.24, ease: "power3.in" });
 }
-function submitSearch() {
-  void router.push({ path: "/blog", query: search.value.trim() ? { q: search.value.trim() } : {} });
-}
-watch(
-  () => route.fullPath,
-  async () => {
-    cancelAnimationFrame(restoreFrame);
-    closeDrawer(true);
-    search.value = String(route.query.q ?? "");
-    initialKey = route.fullPath;
-    await nextTick();
-    if (!route.hash) restoreScroll();
-  },
-);
-onMounted(() => {
+
+const submitSearch = () => void router.push({ path: "/blog", query: search.value.trim() ? { q: search.value.trim() } : {} });
+
+watch(() => props.ready, async (ready) => {
+  if (ready && brief) { await nextTick(); sidebar.value?.scrollTo({ top: sidebarScroll, behavior: "instant" }); }
+}, { flush: "post" });
+
+watch(() => route.fullPath, async () => {
+  cancelAnimationFrame(restoreFrame);
+  closeDrawer(true);
+  search.value = String(route.query.q ?? "");
+  initialKey = route.fullPath;
+  await nextTick();
   if (!route.hash) restoreScroll();
 });
+
+onMounted(() => { if (!route.hash) restoreScroll(); });
 onBeforeUnmount(() => {
   cancelAnimationFrame(restoreFrame);
   drawerMotion?.kill();
@@ -139,14 +116,7 @@ onBeforeUnmount(() => {
         <slot :scroll-container="scrollContainer" />
       </main>
     </div>
-    <dialog
-      ref="drawer"
-      class="docs-drawer"
-      aria-label="文档目录"
-      @close="menuButton?.focus()"
-      @cancel.prevent="closeDrawer()"
-      @click="$event.target === drawer && closeDrawer()"
-    >
+    <dialog ref="drawer" class="docs-drawer" aria-label="文档目录" @close="menuButton?.focus()" @cancel.prevent="closeDrawer()" @click="$event.target === drawer && closeDrawer()">
       <div class="docs-drawer-head">
         <strong>文档目录</strong><button type="button" aria-label="关闭文档目录" @click="closeDrawer()">✕</button>
       </div>

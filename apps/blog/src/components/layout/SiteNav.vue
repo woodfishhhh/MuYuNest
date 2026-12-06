@@ -5,10 +5,10 @@ import { Flip } from "gsap/Flip";
 
 import ThemeToggle from "@/components/layout/ThemeToggle.vue";
 import { useTheme } from "@/composables/useTheme";
-import { getRouteLocationForSiteMode } from "@/utils/site-mode";
 import { useSiteStore } from "@/stores/site";
 import { trackAnalyticsEvent } from "@/utils/analytics";
 import { getBaseUrl } from "@/utils/base-url";
+import { getRouteLocationForSiteMode } from "@/utils/site-mode";
 
 const props = defineProps<{ activePage?: string; documentation?: boolean }>();
 const siteStore = useSiteStore();
@@ -17,17 +17,28 @@ const isOpen = shallowRef(false);
 const avatarUrl = `${getBaseUrl()}favicon.png`;
 const navRoot = useTemplateRef<HTMLElement>("navRoot");
 const menuToggleButton = useTemplateRef<HTMLButtonElement>("menuToggleButton");
+
 gsap.registerPlugin(Flip);
 let indicatorMotion: gsap.core.Timeline | null = null;
 let indicatorVersion = 0;
+
+const navItems = [
+  { id: "home", label: "Home", to: getRouteLocationForSiteMode("home") },
+  { id: "works", label: "Works", to: getRouteLocationForSiteMode("works") },
+  { id: "blog", label: "Blog", to: getRouteLocationForSiteMode("blog") },
+  { id: "author", label: "Author", to: getRouteLocationForSiteMode("author") },
+  { id: "friend", label: "Friend", to: getRouteLocationForSiteMode("friend") },
+] as const;
+
+const isActive = (id: (typeof navItems)[number]["id"]) => (props.activePage ?? siteStore.mode) === id;
+
 watch(
   () => props.activePage ?? siteStore.mode,
   async () => {
     const version = ++indicatorVersion;
     indicatorMotion?.progress(1).kill();
     const old = navRoot.value?.querySelector<HTMLElement>("[data-testid='nav-active-indicator']");
-    if (!old || !old.getBoundingClientRect().width || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-      return;
+    if (!old || !old.getBoundingClientRect().width || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const state = Flip.getState(old);
     await nextTick();
     if (version !== indicatorVersion) return;
@@ -36,6 +47,9 @@ watch(
   },
   { flush: "pre" },
 );
+
+watch(() => props.activePage, () => { isOpen.value = false; });
+
 function handleEscape(event: KeyboardEvent) {
   if (event.key === "Escape" && isOpen.value) {
     isOpen.value = false;
@@ -44,11 +58,19 @@ function handleEscape(event: KeyboardEvent) {
 }
 
 function handleOutsidePointerDown(event: PointerEvent) {
-  if (!isOpen.value || !navRoot.value) return;
-  const target = event.target;
-  if (target instanceof Node && !navRoot.value.contains(target)) {
+  if (isOpen.value && navRoot.value && event.target instanceof Node && !navRoot.value.contains(event.target)) {
     isOpen.value = false;
   }
+}
+
+function handleNav() {
+  siteStore.exitFocus();
+  isOpen.value = false;
+}
+
+function handleToggleTheme(payload: { x: number; y: number }) {
+  trackAnalyticsEvent("theme-change", { theme: theme.value === "day" ? "night" : "day" });
+  toggleThemeAt(payload.x, payload.y);
 }
 
 onMounted(() => {
@@ -62,34 +84,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleEscape);
   window.removeEventListener("pointerdown", handleOutsidePointerDown);
 });
-
-const navItems = [
-  { id: "home", label: "Home", to: getRouteLocationForSiteMode("home") },
-  { id: "works", label: "Works", to: getRouteLocationForSiteMode("works") },
-  { id: "blog", label: "Blog", to: getRouteLocationForSiteMode("blog") },
-  { id: "author", label: "Author", to: getRouteLocationForSiteMode("author") },
-  { id: "friend", label: "Friend", to: getRouteLocationForSiteMode("friend") },
-] as const;
-
-function handleNav() {
-  siteStore.exitFocus();
-  isOpen.value = false;
-}
-
-function handleToggleTheme(payload: { x: number; y: number }) {
-  trackAnalyticsEvent("theme-change", { theme: theme.value === "day" ? "night" : "day" });
-  toggleThemeAt(payload.x, payload.y);
-}
-
-function isActive(id: (typeof navItems)[number]["id"]) {
-  return (props.activePage ?? siteStore.mode) === id;
-}
-watch(
-  () => props.activePage,
-  () => {
-    isOpen.value = false;
-  },
-);
 </script>
 
 <template>
@@ -97,18 +91,15 @@ watch(
     ref="navRoot"
     aria-label="站点导航"
     data-testid="site-nav"
-    :class="{
-      'site-nav--docs': props.documentation,
-      'site-nav--blog': props.documentation || siteStore.mode === 'blog',
-    }"
+    :class="{ 'site-nav--docs': props.documentation, 'site-nav--blog': props.documentation || siteStore.mode === 'blog' }"
     class="site-nav-gradient pointer-events-none fixed left-0 top-0 z-50 flex w-full items-center justify-between p-4 sm:p-6"
   >
     <div class="pointer-events-auto flex items-center gap-3">
       <RouterLink
         :to="getRouteLocationForSiteMode('home')"
         aria-label="WOODFISH"
-        class="inline-flex items-center gap-2 cursor-pointer text-lg sm:text-xl font-bold tracking-widest text-[var(--stage-fg)]"
-        @click="handleNav()"
+        class="inline-flex cursor-pointer items-center gap-2 text-lg font-bold tracking-widest text-[var(--stage-fg)] sm:text-xl"
+        @click="handleNav"
       >
         <img :src="avatarUrl" alt="木鱼的头像" width="32" height="32" class="rounded-full" />
         <span>WOODFISH</span>
@@ -126,7 +117,7 @@ watch(
           :data-nav-item="item.id"
           :class="isActive(item.id) ? 'text-[var(--accent)]' : 'text-[var(--stage-hint)] hover:text-[var(--stage-fg)]'"
           class="relative text-sm uppercase tracking-widest transition-colors"
-          @click="handleNav()"
+          @click="handleNav"
         >
           <span>{{ item.label }}</span>
           <span
@@ -152,14 +143,7 @@ watch(
         @click="isOpen = !isOpen"
       >
         <svg aria-hidden="true" class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path
-            v-if="isOpen"
-            d="M6 18L18 6M6 6l12 12"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-          />
-          <path v-else d="M4 6h16M4 12h16M4 18h16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+          <path :d="isOpen ? 'M6 18L18 6M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
         </svg>
       </button>
     </div>
@@ -168,7 +152,7 @@ watch(
       <div
         v-if="isOpen"
         id="site-navigation-menu"
-        class="pointer-events-auto absolute right-4 top-16 sm:right-6 sm:top-20 flex min-w-[150px] flex-col gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-4 shadow-lg lg:hidden"
+        class="pointer-events-auto absolute right-4 top-16 flex min-w-[150px] flex-col gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-4 shadow-lg sm:right-6 sm:top-20 lg:hidden"
       >
         <RouterLink
           v-for="item in navItems"
@@ -178,14 +162,10 @@ watch(
           :data-nav-item="item.id"
           :class="isActive(item.id) ? 'text-[var(--accent)]' : 'text-[var(--stage-hint)] hover:text-[var(--stage-fg)]'"
           class="relative w-full text-left text-sm uppercase tracking-widest transition-colors"
-          @click="handleNav()"
+          @click="handleNav"
         >
           <span>{{ item.label }}</span>
-          <span
-            v-if="isActive(item.id)"
-            data-testid="nav-active-indicator"
-            class="absolute -bottom-1 left-0 h-px w-10 bg-[var(--accent)]"
-          />
+          <span v-if="isActive(item.id)" data-testid="nav-active-indicator" class="absolute -bottom-1 left-0 h-px w-10 bg-[var(--accent)]" />
         </RouterLink>
       </div>
     </Transition>
@@ -198,29 +178,11 @@ watch(
   height: 80px;
   padding-block: 20px;
 }
+.site-nav--docs { background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(20px); }
+.site-nav-gradient.site-nav--blog { background: none; backdrop-filter: none; }
+.site-nav__scene-dock { display: block; flex: none; height: 1.75rem; width: 3.15rem; pointer-events: none; }
 
-.site-nav--docs {
-  background: color-mix(in srgb, var(--background) 92%, transparent);
-  backdrop-filter: blur(20px);
-}
 @media (max-width: 959px) {
-  .site-nav-gradient {
-    height: 68px;
-    padding-block: 14px;
-  }
-}
-
-/* Keep the scene's dock visible through the navigation surface. */
-.site-nav-gradient.site-nav--blog {
-  background: none;
-  backdrop-filter: none;
-}
-.site-nav__scene-dock {
-  display: block;
-  flex: none;
-
-  height: 1.75rem;
-  width: 3.15rem;
-  pointer-events: none;
+  .site-nav-gradient { height: 68px; padding-block: 14px; }
 }
 </style>
