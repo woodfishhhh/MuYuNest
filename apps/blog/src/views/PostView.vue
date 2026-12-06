@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import "@/assets/docs.css";
+import "@/assets/article-rendering.css";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDocsPage } from "@/composables/useDocsPage";

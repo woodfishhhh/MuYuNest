@@ -11,7 +11,6 @@ import { useDocsMotion } from "@/composables/useDocsMotion";
 import { reducedDocsMotion } from "@/motion/docs-motion";
 import DocsTree from "./DocsTree.vue";
 import type { DocsTopic } from "@/content/docs-navigation";
-import "@/assets/docs.css";
 
 const props = withDefaults(defineProps<{ topics: DocsTopic[]; currentSlug?: string; ready?: boolean }>(), {
   ready: true,

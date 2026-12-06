@@ -53,14 +53,10 @@ export default defineNuxtConfig({
       rollupOptions: {
         output: {
           manualChunks(id: string) {
-            if (id.includes("/node_modules/three/build/")) return "three-core";
-            if (id.includes("/node_modules/three/examples/jsm/controls/")) return "three-addons";
-            if (
-              id.includes("/node_modules/vue/") ||
-              id.includes("/node_modules/vue-router/") ||
-              id.includes("/node_modules/pinia/")
-            )
-              return "vue-vendor";
+            const normalized = id.replace(/\\/g, "/");
+            if (normalized.includes("/node_modules/three/build/")) return "three-core";
+            if (normalized.includes("/node_modules/three/examples/jsm/controls/")) return "three-addons";
+            if (/\/node_modules\/(?:@vue|vue|vue-router|pinia)\//.test(normalized)) return "vue-vendor";
           },
         },
       },

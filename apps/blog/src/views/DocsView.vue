@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "@/assets/docs.css";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { useRoute } from "vue-router";
 import { useDocsPage } from "@/composables/useDocsPage";

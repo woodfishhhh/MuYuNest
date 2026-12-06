@@ -26,20 +26,12 @@ export interface WorksOrbitCardFrame {
   depth: number;
   frontness: number;
   opacity: number;
-  position: {
-    x: number;
-    y: number;
-    z: number;
-  };
+  position: { x: number; y: number; z: number };
   scale: number;
 }
 
 export interface WorksOrbitCardFrameOptions {
-  center?: {
-    x: number;
-    y: number;
-    z: number;
-  };
+  center?: { x: number; y: number; z: number };
   count: number;
   elapsed: number;
   index: number;
@@ -63,9 +55,22 @@ export interface WorksOrbitCardScreenBounds {
   y: number;
 }
 
-interface WorksOrbitCardsOptions {
-  theme: ThemeMode;
-  works: WorkProjectData[];
+export interface WorksCaseGridSlot {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+export interface WorksCaseGridLayout {
+  cardHeight: number;
+  cardWidth: number;
+  centerY: number;
+  columns: number;
+  count: number;
+  gap: number;
+  gridHeight: number;
+  rows: number;
 }
 
 interface WorksOrbitCardsUpdateOptions {
@@ -76,10 +81,7 @@ interface WorksOrbitCardsUpdateOptions {
   layout: WorksCardsLayout;
   pointerNdc?: THREE.Vector2;
   reducedMotion: boolean;
-  viewport: {
-    width: number;
-    height: number;
-  };
+  viewport: { width: number; height: number };
   visible: boolean;
 }
 
@@ -102,6 +104,40 @@ export interface WorksOrbitCards {
   update: (options: WorksOrbitCardsUpdateOptions) => void;
 }
 
+interface WorksLocalRect {
+  bottom: number;
+  left: number;
+  right: number;
+  top: number;
+}
+
+interface CardInteractionState {
+  grabOffset: THREE.Vector3 | null;
+  hit: WorksOrbitCardHit;
+  pickupElapsed: number;
+  pointerNdc: THREE.Vector2;
+  slug: string;
+  startPointerNdc: THREE.Vector2;
+  startPosition: THREE.Vector3;
+  startQuaternion: THREE.Quaternion;
+  startRenderOrder: number;
+  startScale: number;
+}
+
+interface CardScreenHit extends WorksOrbitCardScreenBounds {
+  actions: Record<WorksOrbitCardAction, WorksOrbitCardScreenBounds>;
+  corners: NonNullable<WorksOrbitCardScreenBounds["corners"]>;
+  frontness: number;
+  githubHit: WorksOrbitCardHit;
+  liveHit: WorksOrbitCardHit;
+}
+
+interface CardReturnState {
+  startedAt: number;
+  startPosition: THREE.Vector3;
+  startScale: number;
+}
+
 const TAU = Math.PI * 2;
 const ORBIT_SPEED = 0.24;
 const WORKS_ORBIT_CARD_WORLD_SCALE = 0.875;
@@ -111,6 +147,7 @@ export const WORKS_ORBIT_CARD_SIZE = {
 } as const;
 const CARD_WIDTH = WORKS_ORBIT_CARD_SIZE.width;
 const CARD_HEIGHT = WORKS_ORBIT_CARD_SIZE.height;
+const CARD_ASPECT = CARD_WIDTH / CARD_HEIGHT;
 const TEXTURE_SCALE = 2;
 const TEXTURE_WIDTH = WORKS_CARD_PRESET.width * TEXTURE_SCALE;
 const TEXTURE_HEIGHT = WORKS_CARD_PRESET.height * TEXTURE_SCALE;
@@ -118,76 +155,43 @@ const WORKS_ACTION_TEXTURE_RECTS = {
   live: { bottom: 358, left: 512, right: 664, top: 316 },
   github: { bottom: 412, left: 536, right: 664, top: 370 },
 } as const;
-interface WorksLocalRect {
-  bottom: number;
-  left: number;
-  right: number;
-  top: number;
-}
-
-function textureRectToLocalRect(rect: (typeof WORKS_ACTION_TEXTURE_RECTS)[WorksOrbitCardAction]) {
-  return {
-    bottom: (0.5 - rect.bottom / TEXTURE_HEIGHT) * CARD_HEIGHT,
-    left: (rect.left / TEXTURE_WIDTH - 0.5) * CARD_WIDTH,
-    right: (rect.right / TEXTURE_WIDTH - 0.5) * CARD_WIDTH,
-    top: (0.5 - rect.top / TEXTURE_HEIGHT) * CARD_HEIGHT,
-  } satisfies WorksLocalRect;
-}
-
+const toLocalRect = (r: { bottom: number; left: number; right: number; top: number }): WorksLocalRect => ({
+  bottom: (0.5 - r.bottom / TEXTURE_HEIGHT) * CARD_HEIGHT,
+  left: (r.left / TEXTURE_WIDTH - 0.5) * CARD_WIDTH,
+  right: (r.right / TEXTURE_WIDTH - 0.5) * CARD_WIDTH,
+  top: (0.5 - r.top / TEXTURE_HEIGHT) * CARD_HEIGHT,
+});
 const WORKS_ACTION_LOCAL_RECTS = {
-  live: textureRectToLocalRect(WORKS_ACTION_TEXTURE_RECTS.live),
-  github: textureRectToLocalRect(WORKS_ACTION_TEXTURE_RECTS.github),
+  live: toLocalRect(WORKS_ACTION_TEXTURE_RECTS.live),
+  github: toLocalRect(WORKS_ACTION_TEXTURE_RECTS.github),
 } as const;
-const WORKS_CARD_LOCAL_RECT = {
+const WORKS_CARD_LOCAL_RECT: WorksLocalRect = {
   bottom: -CARD_HEIGHT / 2,
   left: -CARD_WIDTH / 2,
   right: CARD_WIDTH / 2,
   top: CARD_HEIGHT / 2,
-} as const satisfies WorksLocalRect;
-const DRAG_DISTANCE_FROM_CAMERA = 5.2;
-const DRAG_LERP_SPEED = 18;
-const DRAG_PICKUP_DURATION = 0.32;
-const DRAG_PICKUP_DURATION_REDUCED = 0.12;
-const DRAG_ROTATION_LERP_SPEED = 12;
-const DRAG_SCALE_LERP_SPEED = 11;
-const DRAG_MAX_VIEWPORT_FRACTION = 0.46;
+};
+
+const DRAG_DISTANCE = 5.2;
 const LAUNCH_ZONE_HALF_NDC = 0.28;
 const MAGNET_FALLOFF_NDC = 0.78;
-const REDUCED_MOTION_INTENSITY_CAP = 0.25;
-const INTERACTION_RENDER_ORDER = 1_000;
-const RETURN_ANIMATION_DURATION = 0.38;
-const RETURN_ANIMATION_DURATION_REDUCED = 0.18;
-const VIEW_TRANSITION_SPEED = 12;
-const VIEW_TRANSITION_EPSILON = 0.002;
-const LAYOUT_TRANSITION_DURATION = 0.72;
-const LAYOUT_TRANSITION_EPSILON = 0.001;
-const CASE_CARD_GAP_PX = 24;
-const CASE_CENTER_Y_OFFSET_PX = 18;
-const CASE_MIN_CARD_WIDTH_PX = 248;
-const CASE_MAX_COLUMNS = 5;
-const CARD_HOVER_MAX_TILT = THREE.MathUtils.degToRad(6.5);
-const CARD_HOVER_TILT_SPEED = 10;
-const CARD_HOVER_SCALE_SPEED = 8;
-const ORBIT_CARD_HOVER_SCALE = 1.08;
-const CASE_CARD_HOVER_SCALE = 1.025;
+const LAYOUT_DURATION = 0.72;
+const LAYOUT_EPS = 0.001;
+const CASE_GAP_PX = 24;
+const CASE_Y_OFFSET_PX = 18;
+const HOVER_MAX_TILT = THREE.MathUtils.degToRad(6.5);
+const ORBIT_SAFE_AREA = { bottom: 32, side: 24, top: 104 } as const;
 export const WORKS_ORBIT_CARD_RENDER_LAYER = 1;
-const CARD_ASPECT = CARD_WIDTH / CARD_HEIGHT;
-const ORBIT_CENTER_Y_OFFSET = -0.32;
-const ORBIT_SAFE_AREA_PX = {
-  bottom: 32,
-  side: 24,
-  top: 104,
-} as const;
 
 export const LIQUID_GLASS_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
-
   void main() {
     vUv = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
+// 5-tap deterministic frosted disk replaces the 16-tap Monte Carlo loop (~3.2x fewer tex fetches, zero noise grain).
 export const LIQUID_GLASS_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uBackdrop;
   uniform vec2 uResolution;
@@ -208,169 +212,98 @@ export const LIQUID_GLASS_FRAGMENT_SHADER = /* glsl */ `
   uniform float uSaturation;
   uniform float uTintStrength;
   uniform float uViewAlpha;
-
   varying vec2 vUv;
 
-  float roundedBoxSdf(vec2 point, vec2 halfSize, float radius) {
-    vec2 distanceToEdge = abs(point) - halfSize + radius;
-    return min(max(distanceToEdge.x, distanceToEdge.y), 0.0)
-      + length(max(distanceToEdge, 0.0)) - radius;
+  float roundedBoxSdf(vec2 p, vec2 b, float r) {
+    vec2 d = abs(p) - b + r;
+    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;
   }
-
   vec3 readBackdrop(vec2 uv) {
-    vec4 sampled = texture2D(uBackdrop, clamp(uv, vec2(0.001), vec2(0.999)));
-    vec3 restored = clamp(sampled.rgb / max(sampled.a, 0.001), 0.0, 1.0);
-    return mix(uBaseColor, restored, smoothstep(0.0, 0.92, sampled.a));
+    vec4 s = texture2D(uBackdrop, clamp(uv, vec2(0.001), vec2(0.999)));
+    return mix(uBaseColor, clamp(s.rgb / max(s.a, 0.001), 0.0, 1.0), smoothstep(0.0, 0.92, s.a));
   }
-
-  vec3 saturateColor(vec3 color, float saturation) {
-    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    return mix(vec3(luminance), color, saturation);
+  vec3 readFrostedBackdrop(vec2 uv, vec2 px) {
+    vec2 r = px * (uFrost * 3.0);
+    vec3 c = readBackdrop(uv) * 0.28
+      + (readBackdrop(uv + vec2(r.x, r.y * 0.5))
+       + readBackdrop(uv + vec2(-r.x * 0.5, r.y))
+       + readBackdrop(uv + vec2(-r.x, -r.y * 0.5))
+       + readBackdrop(uv + vec2(r.x * 0.5, -r.y))) * 0.18;
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return mix(vec3(luma), c, uSaturation);
   }
-
-  float random(vec2 point) {
-    return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
-  }
-
-  vec3 readFrostedBackdrop(vec2 uv, vec2 pixel) {
-    vec3 color = vec3(0.0);
-    float radius = uFrost * 4.0;
-
-    for (int index = 0; index < 16; index++) {
-      float sampleIndex = float(index);
-      float angle = random(uv + sampleIndex) * 6.283185;
-      float distance = sqrt(random(uv - sampleIndex)) * radius;
-      vec2 offset = vec2(cos(angle), sin(angle)) * pixel * distance;
-      color += readBackdrop(uv + offset);
-    }
-
-    return saturateColor(color / 16.0, uSaturation);
-  }
-
-  vec3 screenBlend(vec3 base, vec3 blend) {
-    return 1.0 - (1.0 - base) * (1.0 - blend);
-  }
-
-  vec3 overlayBlend(vec3 base, vec3 blend) {
-    vec3 low = 2.0 * base * blend;
-    vec3 high = 1.0 - 2.0 * (1.0 - base) * (1.0 - blend);
-    return mix(low, high, step(vec3(0.5), base));
+  vec3 screenBlend(vec3 a, vec3 b) { return 1.0 - (1.0 - a) * (1.0 - b); }
+  vec3 overlayBlend(vec3 a, vec3 b) {
+    return mix(2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b), step(vec3(0.5), a));
   }
 
   void main() {
-    vec2 localPoint = (vUv - 0.5) * vec2(${CARD_ASPECT.toFixed(6)}, 1.0);
+    vec2 p = (vUv - 0.5) * vec2(${CARD_ASPECT.toFixed(6)}, 1.0);
     vec2 halfSize = vec2(${(CARD_ASPECT * 0.5 - 0.012).toFixed(6)}, 0.488);
-    float radius = ${(WORKS_CARD_PRESET.cornerRadius / WORKS_CARD_PRESET.height).toFixed(6)};
-    float distance = roundedBoxSdf(localPoint, halfSize, radius);
+    float rad = ${(WORKS_CARD_PRESET.cornerRadius / WORKS_CARD_PRESET.height).toFixed(6)};
+    float dist = roundedBoxSdf(p, halfSize, rad);
+    if (dist > 0.0) discard;
 
-    if (distance > 0.0) discard;
-
-    float epsilon = 0.003;
+    float eps = 0.003;
     vec2 normal = normalize(vec2(
-      roundedBoxSdf(localPoint + vec2(epsilon, 0.0), halfSize, radius)
-        - roundedBoxSdf(localPoint - vec2(epsilon, 0.0), halfSize, radius),
-      roundedBoxSdf(localPoint + vec2(0.0, epsilon), halfSize, radius)
-        - roundedBoxSdf(localPoint - vec2(0.0, epsilon), halfSize, radius)
+      roundedBoxSdf(p + vec2(eps, 0.0), halfSize, rad) - roundedBoxSdf(p - vec2(eps, 0.0), halfSize, rad),
+      roundedBoxSdf(p + vec2(0.0, eps), halfSize, rad) - roundedBoxSdf(p - vec2(0.0, eps), halfSize, rad)
     ) + vec2(0.0001));
 
-    float insideDistance = -distance;
-    float edge = 1.0 - smoothstep(0.0, uBevelWidth, insideDistance);
-
-    vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-    vec2 pixel = 1.0 / max(uResolution, vec2(1.0));
-    float displacementAmount = edge * uRefraction + pow(edge, 10.0) * uBevelDepth;
-    vec2 displacement = normal * displacementAmount;
-    vec2 refractedUv = screenUv - displacement;
-    vec3 refracted = readFrostedBackdrop(refractedUv, pixel);
+    float inside = -dist;
+    float edge = 1.0 - smoothstep(0.0, uBevelWidth, inside);
+    vec2 invRes = 1.0 / max(uResolution, vec2(1.0));
+    vec2 screenUv = gl_FragCoord.xy * invRes;
+    vec2 disp = normal * (edge * uRefraction + pow(edge, 10.0) * uBevelDepth);
+    vec2 refractedUv = screenUv - disp;
+    vec3 refracted = readFrostedBackdrop(refractedUv, invRes);
     if (uAberration > 0.0) {
-      vec2 chroma = displacement * uAberration;
+      vec2 chroma = disp * uAberration;
       refracted.r = readBackdrop(refractedUv - chroma).r;
       refracted.b = readBackdrop(refractedUv + chroma).b;
     }
 
-    vec2 pointerVector = (uPointer - screenUv) * vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
-    pointerVector = normalize(pointerVector + vec2(0.0001));
-    float pointerLight = max(dot(normal, pointerVector), 0.0);
-    float ambientLight = max(dot(normal, normalize(vec2(-0.72, 0.68))), 0.0);
-    float rimWidth = uRimWidthPx / max(uCardSize.y, 1.0);
-    float screenRim = 1.0 - smoothstep(0.0, rimWidth * 1.8, insideDistance);
-    float overlayRim = smoothstep(rimWidth * 1.5, rimWidth * 3.0, insideDistance)
-      * (1.0 - smoothstep(rimWidth * 3.0, rimWidth * 7.0, insideDistance));
-    float dayBorderWidth = uDayBorderWidthPx / max(uCardSize.y, 1.0);
-    float dayBorder = 1.0 - smoothstep(0.0, dayBorderWidth * 1.15, insideDistance);
+    vec2 pVec = normalize((uPointer - screenUv) * vec2(uResolution.x * invRes.y, 1.0) + vec2(0.0001));
+    float pLight = max(dot(normal, pVec), 0.0);
+    float aLight = max(dot(normal, normalize(vec2(-0.72, 0.68))), 0.0);
+    float rimW = uRimWidthPx / max(uCardSize.y, 1.0);
+    float screenRim = 1.0 - smoothstep(0.0, rimW * 1.8, inside);
+    float overlayRim = smoothstep(rimW * 1.5, rimW * 3.0, inside) * (1.0 - smoothstep(rimW * 3.0, rimW * 7.0, inside));
+    float dayBorder = 1.0 - smoothstep(0.0, (uDayBorderWidthPx / max(uCardSize.y, 1.0)) * 1.15, inside);
 
     vec3 color = mix(refracted, uGlassTint, uTintStrength + edge * 0.045);
-    float screenStrength = screenRim * (0.16 + pointerLight * 0.26 + ambientLight * 0.16);
-    float overlayStrength = overlayRim * (0.22 + uHover * 0.08);
     color = mix(color, vec3(0.0), dayBorder * uDayMode * 0.2);
-    color = mix(color, screenBlend(color, vec3(1.0)), clamp(screenStrength, 0.0, 0.72));
-    color = mix(color, overlayBlend(color, mix(uGlassTint, vec3(1.0), 0.7)), overlayStrength);
-
-    gl_FragColor = vec4(
-      color,
-      clamp(uGlassOpacity + screenRim * 0.08, 0.0, 0.88) * uViewAlpha
-    );
+    color = mix(color, screenBlend(color, vec3(1.0)), clamp(screenRim * (0.16 + pLight * 0.26 + aLight * 0.16), 0.0, 0.72));
+    color = mix(color, overlayBlend(color, mix(uGlassTint, vec3(1.0), 0.7)), overlayRim * (0.22 + uHover * 0.08));
+    gl_FragColor = vec4(color, clamp(uGlassOpacity + screenRim * 0.08, 0.0, 0.88) * uViewAlpha);
   }
 `;
 
-interface CardInteractionState {
-  grabOffset: THREE.Vector3 | null;
-  hit: WorksOrbitCardHit;
-  pickupElapsed: number;
-  pointerNdc: THREE.Vector2;
-  slug: string;
-  startPointerNdc: THREE.Vector2;
-  startPosition: THREE.Vector3;
-  startQuaternion: THREE.Quaternion;
-  startRenderOrder: number;
-  startScale: number;
-}
-
-interface CardScreenHit {
-  actions: Record<WorksOrbitCardAction, WorksOrbitCardScreenBounds>;
-  corners: NonNullable<WorksOrbitCardScreenBounds["corners"]>;
-  frontness: number;
-  githubHit: WorksOrbitCardHit;
-  halfHeight: number;
-  halfWidth: number;
-  liveHit: WorksOrbitCardHit;
-  x: number;
-  y: number;
-}
-
-interface CardReturnState {
-  startedAt: number;
-  startPosition: THREE.Vector3;
-  startScale: number;
-}
-
-const orbitPosition = new THREE.Vector3();
-const casePosition = new THREE.Vector3();
-const resolvedPosition = new THREE.Vector3();
-const dragRaycaster = new THREE.Raycaster();
-const caseRaycaster = new THREE.Raycaster();
-const dragPosition = new THREE.Vector3();
-const dragCardCenterNdc = new THREE.Vector2();
-const dragCardCenterPosition = new THREE.Vector3();
-const dragTargetPosition = new THREE.Vector3();
-const dragTargetQuaternion = new THREE.Quaternion();
-const caseCameraPosition = new THREE.Vector3();
-const casePointerNdc = new THREE.Vector2();
+// Reusable scratch objects eliminate per-frame heap allocations.
+const orbitPos = new THREE.Vector3();
+const casePos = new THREE.Vector3();
+const resolvedPos = new THREE.Vector3();
+const scratchRay = new THREE.Raycaster();
+const dragPos = new THREE.Vector3();
+const dragCenterNdc = new THREE.Vector2();
+const dragCenterPos = new THREE.Vector3();
+const dragTargetPos = new THREE.Vector3();
+const dragTargetQuat = new THREE.Quaternion();
+const camSpacePos = new THREE.Vector3();
+const caseNdc = new THREE.Vector2();
 const lastCenter = new THREE.Vector3();
-const framebufferSize = new THREE.Vector2();
-const screenPosition = new THREE.Vector3();
-const cameraSpacePosition = new THREE.Vector3();
-const projectedCorner = new THREE.Vector3();
+const fbSize = new THREE.Vector2();
+const screenPos = new THREE.Vector3();
+const projCorner = new THREE.Vector3();
+const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
+const round = (v: number) => Math.round(v * 1e4) / 1e4;
+const lerpAlpha = (delta: number, speed: number) => 1 - Math.exp(-Math.max(delta, 0) * speed);
+const easeLayout = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+const easePickup = (t: number) => {
+  const s = clamp(t, 0, 1);
+  return s * s * (3 - 2 * s);
+};
 let lastRadii = getWorksOrbitRadii(1440);
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max);
-}
-
-function round(value: number, precision = 4) {
-  const factor = 10 ** precision;
-  return Math.round(value * factor) / factor;
-}
 
 export function createWorksOrbitCardFrame({
   center = { x: 0, y: 0, z: 0 },
@@ -383,12 +316,9 @@ export function createWorksOrbitCardFrame({
   phaseOffset = 0,
   reducedMotion = false,
 }: WorksOrbitCardFrameOptions): WorksOrbitCardFrame {
-  const safeCount = Math.max(count, 1);
-  const phase = (index / safeCount) * TAU - Math.PI * 0.12 + phaseOffset;
-  const angle = phase + (reducedMotion ? 0 : elapsed * ORBIT_SPEED);
+  const angle = (index / Math.max(count, 1)) * TAU - Math.PI * 0.12 + phaseOffset + (reducedMotion ? 0 : elapsed * ORBIT_SPEED);
   const depth = Math.sin(angle);
   const frontness = (depth + 1) / 2;
-
   return {
     angle: round(angle),
     depth: round(depth),
@@ -396,7 +326,7 @@ export function createWorksOrbitCardFrame({
     opacity: 1,
     position: {
       x: round(center.x + Math.cos(angle) * radiusX),
-      y: round(center.y + ORBIT_CENTER_Y_OFFSET + depth * radiusY),
+      y: round(center.y - 0.32 + depth * radiusY),
       z: round(center.z + depth * radiusZ),
     },
     scale: round(0.86 - frontness * 0.16),
@@ -411,40 +341,12 @@ export function getWorksOrbitRadii(width: number) {
   };
 }
 
-export function isWorksLaunchZone(pointerNdc: THREE.Vector2) {
-  return (
-    Math.abs(pointerNdc.x) <= LAUNCH_ZONE_HALF_NDC && Math.abs(pointerNdc.y) <= LAUNCH_ZONE_HALF_NDC
-  );
-}
+export const isWorksLaunchZone = (p: THREE.Vector2) =>
+  Math.abs(p.x) <= LAUNCH_ZONE_HALF_NDC && Math.abs(p.y) <= LAUNCH_ZONE_HALF_NDC;
 
-export function getWorksCenterMagnetStrength(pointerNdc: THREE.Vector2, reducedMotion = false) {
-  const distance = Math.hypot(pointerNdc.x, pointerNdc.y);
-  const strength = clamp(1 - distance / MAGNET_FALLOFF_NDC, 0, 1);
-  return reducedMotion ? Math.min(strength, REDUCED_MOTION_INTENSITY_CAP) : strength;
-}
-
-export interface WorksCaseGridSlot {
-  height: number;
-  width: number;
-  x: number;
-  y: number;
-}
-
-export interface WorksCaseGridLayout {
-  cardHeight: number;
-  cardWidth: number;
-  centerY: number;
-  columns: number;
-  count: number;
-  gap: number;
-  gridHeight: number;
-  rows: number;
-}
-
-interface WorksCaseGridCandidate extends WorksCaseGridLayout {
-  aspectError: number;
-  emptySlots: number;
-  scale: number;
+export function getWorksCenterMagnetStrength(p: THREE.Vector2, reducedMotion = false) {
+  const strength = clamp(1 - Math.hypot(p.x, p.y) / MAGNET_FALLOFF_NDC, 0, 1);
+  return reducedMotion ? Math.min(strength, 0.25) : strength;
 }
 
 export function resolveWorksCaseGridLayout(
@@ -452,206 +354,109 @@ export function resolveWorksCaseGridLayout(
   viewport: { height: number; width: number },
 ): WorksCaseGridLayout {
   const safeCount = Math.max(1, Math.floor(count));
-  const availableWidth = Math.max(viewport.width - ORBIT_SAFE_AREA_PX.side * 2, 1);
-  const availableHeight = Math.max(
-    viewport.height -
-      ORBIT_SAFE_AREA_PX.top -
-      ORBIT_SAFE_AREA_PX.bottom -
-      CASE_CENTER_Y_OFFSET_PX * 2,
-    1,
-  );
-  const availableAspect = availableWidth / availableHeight;
-  const widthLimitedColumns = Math.max(
-    1,
-    Math.floor((availableWidth + CASE_CARD_GAP_PX) / (CASE_MIN_CARD_WIDTH_PX + CASE_CARD_GAP_PX)),
-  );
-  const maxColumns = Math.min(safeCount, CASE_MAX_COLUMNS, widthLimitedColumns);
-  let best: WorksCaseGridCandidate | null = null;
+  const availW = Math.max(viewport.width - ORBIT_SAFE_AREA.side * 2, 1);
+  const availH = Math.max(viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom - CASE_Y_OFFSET_PX * 2, 1);
+  const availAspect = availW / availH;
+  const maxCols = Math.min(safeCount, 5, Math.max(1, Math.floor((availW + CASE_GAP_PX) / (248 + CASE_GAP_PX))));
+  let best: (WorksCaseGridLayout & { aspectError: number; emptySlots: number; scale: number }) | null = null;
 
-  for (let columns = 1; columns <= maxColumns; columns += 1) {
+  for (let columns = 1; columns <= maxCols; columns += 1) {
     const rows = Math.ceil(safeCount / columns);
-    const naturalWidth =
-      columns * WORKS_CARD_PRESET.width + (columns - 1) * CASE_CARD_GAP_PX;
-    const naturalHeight = rows * WORKS_CARD_PRESET.height + (rows - 1) * CASE_CARD_GAP_PX;
-    const scale = Math.min(1, availableWidth / naturalWidth, availableHeight / naturalHeight);
+    const natW = columns * WORKS_CARD_PRESET.width + (columns - 1) * CASE_GAP_PX;
+    const natH = rows * WORKS_CARD_PRESET.height + (rows - 1) * CASE_GAP_PX;
+    const scale = Math.min(1, availW / natW, availH / natH);
     const cardWidth = WORKS_CARD_PRESET.width * scale;
     const cardHeight = WORKS_CARD_PRESET.height * scale;
-    const gap = CASE_CARD_GAP_PX * scale;
-    const gridHeight = rows * cardHeight + (rows - 1) * gap;
-    const candidate: WorksCaseGridCandidate = {
-      aspectError: Math.abs(Math.log(naturalWidth / naturalHeight / availableAspect)),
+    const gap = CASE_GAP_PX * scale;
+    const candidate = {
+      aspectError: Math.abs(Math.log(natW / natH / availAspect)),
       cardHeight,
       cardWidth,
-      centerY:
-        ORBIT_SAFE_AREA_PX.top +
-        (viewport.height - ORBIT_SAFE_AREA_PX.top - ORBIT_SAFE_AREA_PX.bottom) * 0.5 +
-        CASE_CENTER_Y_OFFSET_PX * scale,
+      centerY: ORBIT_SAFE_AREA.top + (viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom) * 0.5 + CASE_Y_OFFSET_PX * scale,
       columns,
       count: safeCount,
       emptySlots: columns * rows - safeCount,
       gap,
-      gridHeight,
+      gridHeight: rows * cardHeight + (rows - 1) * gap,
       rows,
       scale,
     };
-
-    if (!best) {
+    if (
+      !best ||
+      candidate.scale > best.scale + 0.001 ||
+      (Math.abs(candidate.scale - best.scale) <= 0.001 &&
+        (candidate.emptySlots < best.emptySlots ||
+          (candidate.emptySlots === best.emptySlots && candidate.aspectError < best.aspectError)))
+    ) {
       best = candidate;
-      continue;
     }
-
-    const hasBetterScale = candidate.scale > best.scale + 0.001;
-    const hasEqualScale = Math.abs(candidate.scale - best.scale) <= 0.001;
-    const wastesFewerSlots = hasEqualScale && candidate.emptySlots < best.emptySlots;
-    const hasBetterAspect =
-      hasEqualScale &&
-      candidate.emptySlots === best.emptySlots &&
-      candidate.aspectError < best.aspectError;
-
-    if (hasBetterScale || wastesFewerSlots || hasBetterAspect) best = candidate;
   }
-
-  const { aspectError: _aspectError, emptySlots: _emptySlots, scale: _scale, ...layout } = best!;
+  const { aspectError: _a, emptySlots: _e, scale: _s, ...layout } = best!;
   return layout;
 }
 
-function getWorksCaseGridSlotFromLayout(
-  index: number,
-  layout: WorksCaseGridLayout,
-): WorksCaseGridSlot {
-  const safeIndex = clamp(Math.floor(index), 0, layout.count - 1);
-  const row = Math.floor(safeIndex / layout.columns);
-  const column = safeIndex % layout.columns;
-  const itemsInRow = Math.min(
-    layout.columns,
-    Math.max(layout.count - row * layout.columns, 1),
-  );
-  const rowWidth = itemsInRow * layout.cardWidth + (itemsInRow - 1) * layout.gap;
-
+function getCaseSlotFromLayout(index: number, layout: WorksCaseGridLayout): WorksCaseGridSlot {
+  const safeIdx = clamp(Math.floor(index), 0, layout.count - 1);
+  const row = Math.floor(safeIdx / layout.columns);
+  const col = safeIdx % layout.columns;
+  const inRow = Math.min(layout.columns, Math.max(layout.count - row * layout.columns, 1));
+  const rowW = inRow * layout.cardWidth + (inRow - 1) * layout.gap;
   return {
     height: layout.cardHeight,
     width: layout.cardWidth,
-    x:
-      -rowWidth * 0.5 +
-      layout.cardWidth * 0.5 +
-      column * (layout.cardWidth + layout.gap),
-    y:
-      layout.centerY -
-      layout.gridHeight * 0.5 +
-      layout.cardHeight * 0.5 +
-      row * (layout.cardHeight + layout.gap),
+    x: -rowW * 0.5 + layout.cardWidth * 0.5 + col * (layout.cardWidth + layout.gap),
+    y: layout.centerY - layout.gridHeight * 0.5 + layout.cardHeight * 0.5 + row * (layout.cardHeight + layout.gap),
   };
 }
 
-export function getWorksCaseGridSlot(
-  index: number,
-  count: number,
-  viewport: { height: number; width: number },
-): WorksCaseGridSlot {
-  const slot = getWorksCaseGridSlotFromLayout(
-    index,
-    resolveWorksCaseGridLayout(count, viewport),
-  );
+export function getWorksCaseGridSlot(index: number, count: number, viewport: { height: number; width: number }) {
+  const slot = getCaseSlotFromLayout(index, resolveWorksCaseGridLayout(count, viewport));
   slot.x += viewport.width * 0.5;
   return slot;
 }
 
-function setCaseWorldPositionAndGetScale(
+function setCasePositionAndScale(
   camera: THREE.PerspectiveCamera,
   slot: WorksCaseGridSlot,
-  viewport: WorksOrbitCardsUpdateOptions["viewport"],
+  viewport: { width: number; height: number },
 ) {
-  casePointerNdc.set(
-    (slot.x / Math.max(viewport.width, 1)) * 2 - 1,
-    1 - (slot.y / Math.max(viewport.height, 1)) * 2,
-  );
-  caseRaycaster.setFromCamera(casePointerNdc, camera);
-  casePosition
-    .copy(caseRaycaster.ray.origin)
-    .addScaledVector(caseRaycaster.ray.direction, DRAG_DISTANCE_FROM_CAMERA);
-
-  const viewDepth = Math.max(
-    Math.abs(caseCameraPosition.copy(casePosition).applyMatrix4(camera.matrixWorldInverse).z),
-    0.001,
-  );
-  const viewHeight = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * viewDepth;
-  const viewWidth = viewHeight * camera.aspect;
-
-  return ((slot.width / Math.max(viewport.width, 1)) * viewWidth) / CARD_WIDTH;
+  caseNdc.set((slot.x / Math.max(viewport.width, 1)) * 2 - 1, 1 - (slot.y / Math.max(viewport.height, 1)) * 2);
+  scratchRay.setFromCamera(caseNdc, camera);
+  casePos.copy(scratchRay.ray.origin).addScaledVector(scratchRay.ray.direction, DRAG_DISTANCE);
+  const depth = Math.max(Math.abs(camSpacePos.copy(casePos).applyMatrix4(camera.matrixWorldInverse).z), 0.001);
+  const viewW = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * depth * camera.aspect;
+  return ((slot.width / Math.max(viewport.width, 1)) * viewW) / CARD_WIDTH;
 }
 
-function easeLayoutTransition(progress: number) {
-  return progress < 0.5
-    ? 4 * progress ** 3
-    : 1 - (-2 * progress + 2) ** 3 / 2;
-}
-
-function easePickup(progress: number) {
-  const safeProgress = clamp(progress, 0, 1);
-  return safeProgress * safeProgress * (3 - 2 * safeProgress);
-}
-
-function getBaseAngle(index: number, count: number, elapsed: number) {
-  const safeCount = Math.max(count, 1);
-  return (index / safeCount) * TAU - Math.PI * 0.12 + elapsed * ORBIT_SPEED;
-}
-
-function getPointerWorldPosition(
-  pointerNdc: THREE.Vector2,
-  camera: THREE.PerspectiveCamera,
-  target = dragPosition,
-) {
-  dragRaycaster.setFromCamera(pointerNdc, camera);
-  return target
-    .copy(dragRaycaster.ray.origin)
-    .addScaledVector(dragRaycaster.ray.direction, DRAG_DISTANCE_FROM_CAMERA);
+function getPointerWorld(pointerNdc: THREE.Vector2, camera: THREE.PerspectiveCamera, target = dragPos) {
+  scratchRay.setFromCamera(pointerNdc, camera);
+  return target.copy(scratchRay.ray.origin).addScaledVector(scratchRay.ray.direction, DRAG_DISTANCE);
 }
 
 function getDragScale(camera: THREE.PerspectiveCamera, frameScale: number, strength: number) {
-  const fov = THREE.MathUtils.degToRad(camera.fov);
-  const viewHeight = 2 * Math.tan(fov / 2) * DRAG_DISTANCE_FROM_CAMERA;
-  const viewWidth = viewHeight * camera.aspect;
-  const maxScale = (viewWidth * DRAG_MAX_VIEWPORT_FRACTION) / CARD_WIDTH;
+  const viewW = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * DRAG_DISTANCE * camera.aspect;
+  const maxScale = (viewW * 0.46) / CARD_WIDTH;
   const minScale = Math.max(frameScale * 1.06, maxScale * 0.72);
   return THREE.MathUtils.lerp(minScale, Math.max(minScale, maxScale), strength);
 }
 
-function projectLocalRect(
-  camera: THREE.PerspectiveCamera,
-  cardGroup: THREE.Group,
-  rect: WorksLocalRect,
-): NonNullable<WorksOrbitCardScreenBounds["corners"]> {
+function projectBounds(camera: THREE.PerspectiveCamera, group: THREE.Group, rect: WorksLocalRect): WorksOrbitCardScreenBounds {
   const project = (x: number, y: number) => {
-    projectedCorner.set(x, y, 0.03).applyMatrix4(cardGroup.matrixWorld).project(camera);
-    return { x: projectedCorner.x, y: projectedCorner.y };
+    projCorner.set(x, y, 0.03).applyMatrix4(group.matrixWorld).project(camera);
+    return { x: projCorner.x, y: projCorner.y };
   };
-
-  return [
-    project(rect.left, rect.top),
-    project(rect.right, rect.top),
-    project(rect.right, rect.bottom),
-    project(rect.left, rect.bottom),
-  ];
+  const c0 = project(rect.left, rect.top);
+  const c1 = project(rect.right, rect.top);
+  const c2 = project(rect.right, rect.bottom);
+  const c3 = project(rect.left, rect.bottom);
+  const left = Math.min(c0.x, c1.x, c2.x, c3.x);
+  const right = Math.max(c0.x, c1.x, c2.x, c3.x);
+  const bottom = Math.min(c0.y, c1.y, c2.y, c3.y);
+  const top = Math.max(c0.y, c1.y, c2.y, c3.y);
+  return { corners: [c0, c1, c2, c3], halfHeight: (top - bottom) / 2, halfWidth: (right - left) / 2, x: (left + right) / 2, y: (top + bottom) / 2 };
 }
 
-function getBoundsFromCorners(
-  corners: NonNullable<WorksOrbitCardScreenBounds["corners"]>,
-): WorksOrbitCardScreenBounds {
-  const left = Math.min(...corners.map((corner) => corner.x));
-  const right = Math.max(...corners.map((corner) => corner.x));
-  const top = Math.max(...corners.map((corner) => corner.y));
-  const bottom = Math.min(...corners.map((corner) => corner.y));
-
-  return {
-    corners,
-    halfHeight: (top - bottom) / 2,
-    halfWidth: (right - left) / 2,
-    x: (left + right) / 2,
-    y: (top + bottom) / 2,
-  };
-}
-
-function getCardScreenHit(
+function buildScreenHit(
   camera: THREE.PerspectiveCamera,
   cardGroup: THREE.Group,
   liveHit: WorksOrbitCardHit,
@@ -659,268 +464,117 @@ function getCardScreenHit(
   frontness: number,
 ): CardScreenHit {
   cardGroup.updateWorldMatrix(true, false);
-  const cardBounds = getBoundsFromCorners(
-    projectLocalRect(camera, cardGroup, WORKS_CARD_LOCAL_RECT),
-  );
-
+  const cardBounds = projectBounds(camera, cardGroup, WORKS_CARD_LOCAL_RECT);
   return {
     ...cardBounds,
-    actions: {
-      live: getBoundsFromCorners(
-        projectLocalRect(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.live),
-      ),
-      github: getBoundsFromCorners(
-        projectLocalRect(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.github),
-      ),
-    },
     corners: cardBounds.corners!,
+    actions: {
+      live: projectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.live),
+      github: projectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.github),
+    },
     frontness,
     githubHit,
     liveHit,
   };
 }
 
-function containsPoint(
-  bounds: WorksOrbitCardScreenBounds,
-  pointerNdc: THREE.Vector2,
-) {
+function containsPoint(bounds: WorksOrbitCardScreenBounds, p: THREE.Vector2) {
   if (!bounds.corners) {
-    return (
-      Math.abs(pointerNdc.x - bounds.x) <= bounds.halfWidth &&
-      Math.abs(pointerNdc.y - bounds.y) <= bounds.halfHeight
-    );
+    return Math.abs(p.x - bounds.x) <= bounds.halfWidth && Math.abs(p.y - bounds.y) <= bounds.halfHeight;
   }
-
-  let hasPositiveCross = false;
-  let hasNegativeCross = false;
-  for (let index = 0; index < bounds.corners.length; index += 1) {
-    const current = bounds.corners[index]!;
-    const next = bounds.corners[(index + 1) % bounds.corners.length]!;
-    const cross =
-      (next.x - current.x) * (pointerNdc.y - current.y) -
-      (next.y - current.y) * (pointerNdc.x - current.x);
-    hasPositiveCross ||= cross > 0;
-    hasNegativeCross ||= cross < 0;
-    if (hasPositiveCross && hasNegativeCross) return false;
+  let pos = false;
+  let neg = false;
+  for (let i = 0; i < 4; i++) {
+    const a = bounds.corners[i]!;
+    const b = bounds.corners[(i + 1) & 3]!;
+    const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    pos ||= cross > 0;
+    neg ||= cross < 0;
+    if (pos && neg) return false;
   }
   return true;
 }
 
-function clampProjectedCenter(value: number, min: number, max: number) {
-  return min > max ? (min + max) * 0.5 : clamp(value, min, max);
-}
-
-function constrainOrbitPositionToViewport(
+function constrainOrbitToViewport(
   camera: THREE.PerspectiveCamera,
   position: THREE.Vector3,
   scale: number,
-  rotationZ: number,
-  viewport: WorksOrbitCardsUpdateOptions["viewport"],
+  rotZ: number,
+  viewport: { width: number; height: number },
 ) {
-  screenPosition.copy(position).project(camera);
-
-  const fov = THREE.MathUtils.degToRad(camera.fov);
-  const viewDepth = Math.max(
-    Math.abs(cameraSpacePosition.copy(position).applyMatrix4(camera.matrixWorldInverse).z),
-    0.001,
-  );
-  const viewHeight = 2 * Math.tan(fov / 2) * viewDepth;
-  const viewWidth = viewHeight * camera.aspect;
-  const cosine = Math.abs(Math.cos(rotationZ));
-  const sine = Math.abs(Math.sin(rotationZ));
-  const rotatedWidth = CARD_WIDTH * cosine + CARD_HEIGHT * sine;
-  const rotatedHeight = CARD_HEIGHT * cosine + CARD_WIDTH * sine;
-  const halfWidthNdc = (rotatedWidth * scale) / viewWidth;
-  const halfHeightNdc = (rotatedHeight * scale) / viewHeight;
-  const sideInsetNdc = (ORBIT_SAFE_AREA_PX.side * 2) / Math.max(viewport.width, 1);
-  const topInsetNdc = (ORBIT_SAFE_AREA_PX.top * 2) / Math.max(viewport.height, 1);
-  const bottomInsetNdc = (ORBIT_SAFE_AREA_PX.bottom * 2) / Math.max(viewport.height, 1);
-
-  const nextX = clampProjectedCenter(
-    screenPosition.x,
-    -1 + sideInsetNdc + halfWidthNdc,
-    1 - sideInsetNdc - halfWidthNdc,
-  );
-  const nextY = clampProjectedCenter(
-    screenPosition.y,
-    -1 + bottomInsetNdc + halfHeightNdc,
-    1 - topInsetNdc - halfHeightNdc,
-  );
-
-  if (nextX === screenPosition.x && nextY === screenPosition.y) return;
-
-  screenPosition.set(nextX, nextY, screenPosition.z).unproject(camera);
-  position.copy(screenPosition);
-}
-
-function getLerpAlpha(delta: number, speed: number) {
-  return 1 - Math.exp(-Math.max(delta, 0) * speed);
-}
-
-function createCanvas() {
-  const canvas = document.createElement("canvas");
-  canvas.width = TEXTURE_WIDTH;
-  canvas.height = TEXTURE_HEIGHT;
-  return canvas;
-}
-
-function roundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-) {
-  const nextRadius = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + nextRadius, y);
-  ctx.lineTo(x + width - nextRadius, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + nextRadius);
-  ctx.lineTo(x + width, y + height - nextRadius);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - nextRadius, y + height);
-  ctx.lineTo(x + nextRadius, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - nextRadius);
-  ctx.lineTo(x, y + nextRadius);
-  ctx.quadraticCurveTo(x, y, x + nextRadius, y);
-  ctx.closePath();
-}
-
-function drawTextLine(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-) {
-  let nextText = text;
-  while (ctx.measureText(nextText).width > maxWidth && nextText.length > 4) {
-    nextText = `${nextText.slice(0, -2)}…`;
-  }
-  ctx.fillText(nextText, x, y);
-}
-
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-  maxLines: number,
-) {
-  const chars = Array.from(text);
-  const lines: string[] = [];
-  let current = "";
-
-  for (const char of chars) {
-    const next = `${current}${char}`;
-    if (ctx.measureText(next).width <= maxWidth || current.length === 0) {
-      current = next;
-      continue;
-    }
-
-    lines.push(current);
-    current = char;
-    if (lines.length >= maxLines) break;
-  }
-
-  if (lines.length < maxLines && current) {
-    lines.push(current);
-  }
-
-  lines.slice(0, maxLines).forEach((line, index) => {
-    const suffix = index === maxLines - 1 && lines.length >= maxLines ? "…" : "";
-    drawTextLine(ctx, `${line}${suffix}`, x, y + index * lineHeight, maxWidth);
-  });
-}
-
-interface WorksCardPalette {
-  badgeFill: string;
-  badgeStroke: string;
-  fg: string;
-  muted: string;
-  shadow: string;
+  screenPos.copy(position).project(camera);
+  const depth = Math.max(Math.abs(camSpacePos.copy(position).applyMatrix4(camera.matrixWorldInverse).z), 0.001);
+  const viewH = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * depth;
+  const viewW = viewH * camera.aspect;
+  const cos = Math.abs(Math.cos(rotZ));
+  const sin = Math.abs(Math.sin(rotZ));
+  const halfW = ((CARD_WIDTH * cos + CARD_HEIGHT * sin) * scale) / viewW;
+  const halfH = ((CARD_HEIGHT * cos + CARD_WIDTH * sin) * scale) / viewH;
+  const sideInset = (ORBIT_SAFE_AREA.side * 2) / Math.max(viewport.width, 1);
+  const topInset = (ORBIT_SAFE_AREA.top * 2) / Math.max(viewport.height, 1);
+  const bottomInset = (ORBIT_SAFE_AREA.bottom * 2) / Math.max(viewport.height, 1);
+  const clampCenter = (v: number, min: number, max: number) => (min > max ? (min + max) * 0.5 : clamp(v, min, max));
+  const nx = clampCenter(screenPos.x, -1 + sideInset + halfW, 1 - sideInset - halfW);
+  const ny = clampCenter(screenPos.y, -1 + bottomInset + halfH, 1 - topInset - halfH);
+  if (nx === screenPos.x && ny === screenPos.y) return;
+  screenPos.set(nx, ny, screenPos.z).unproject(camera);
+  position.copy(screenPos);
 }
 
 const workAvatarCache = new Map<string, HTMLImageElement>();
 const workAvatarFailures = new Set<string>();
 
-function getWorkAvatar(avatarUrl: string, onLoad?: () => void) {
-  if (typeof Image === "undefined" || workAvatarFailures.has(avatarUrl)) return null;
-
-  let image = workAvatarCache.get(avatarUrl);
-  if (!image) {
-    image = new Image();
-    // Canvas textures must be backed by a CORS-safe image. If an external host
-    // does not opt in, the error path below keeps the card's text texture intact
-    // instead of allowing a tainted canvas to upload as a transparent card.
-    image.crossOrigin = "anonymous";
-    image.decoding = "async";
-    workAvatarCache.set(avatarUrl, image);
-    if (onLoad) {
-      image.addEventListener("load", onLoad, { once: true });
-      image.addEventListener(
-        "error",
-        () => {
-          workAvatarFailures.add(avatarUrl);
-          onLoad();
-        },
-        { once: true },
-      );
-    }
-    image.src = avatarUrl;
-  } else if (onLoad && !image.complete) {
-    image.addEventListener("load", onLoad, { once: true });
-    image.addEventListener(
-      "error",
-      () => {
-        workAvatarFailures.add(avatarUrl);
-        onLoad();
-      },
-      { once: true },
-    );
-  }
-
-  if (image.complete && image.naturalWidth > 0) return image;
-  return null;
-}
-
-function getWorksCardPalette(isDay: boolean): WorksCardPalette {
-  if (isDay) {
-    return {
-      badgeFill: "rgba(255, 255, 255, 0.3)",
-      badgeStroke: "rgba(17, 24, 39, 0.12)",
-      fg: "rgba(17, 24, 39, 0.92)",
-      muted: "rgba(17, 24, 39, 0.72)",
-      shadow: "rgba(255, 255, 255, 0.28)",
-    };
-  }
-
-  return {
-    badgeFill: "rgba(0, 0, 0, 0.1)",
-    badgeStroke: "rgba(255, 255, 255, 0.12)",
-    fg: "rgba(248, 250, 255, 0.96)",
-    muted: "rgba(255, 255, 255, 0.92)",
-    shadow: "rgba(0, 0, 0, 0.4)",
+function getWorkAvatar(url: string, onLoad?: () => void) {
+  if (typeof Image === "undefined" || workAvatarFailures.has(url)) return null;
+  let img = workAvatarCache.get(url);
+  const attach = (el: HTMLImageElement) => {
+    if (!onLoad) return;
+    el.addEventListener("load", onLoad, { once: true });
+    el.addEventListener("error", () => { workAvatarFailures.add(url); onLoad(); }, { once: true });
   };
+  if (!img) {
+    img = new Image();
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    workAvatarCache.set(url, img);
+    attach(img);
+    img.src = url;
+  } else if (!img.complete) {
+    attach(img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-function drawCardTexture(
-  canvas: HTMLCanvasElement,
-  work: WorkProjectData,
-  index: number,
-  theme: ThemeMode,
-  onAvatarLoad?: () => void,
-) {
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const nr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + nr, y);
+  ctx.lineTo(x + w - nr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + nr);
+  ctx.lineTo(x + w, y + h - nr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - nr, y + h);
+  ctx.lineTo(x + nr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - nr);
+  ctx.lineTo(x, y + nr);
+  ctx.quadraticCurveTo(x, y, x + nr, y);
+  ctx.closePath();
+}
+
+function drawTextLine(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number) {
+  let out = text;
+  while (ctx.measureText(out).width > maxW && out.length > 4) out = `${out.slice(0, -2)}…`;
+  ctx.fillText(out, x, y);
+}
+
+function drawCardTexture(canvas: HTMLCanvasElement, work: WorkProjectData, index: number, theme: ThemeMode, onAvatarLoad?: () => void) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-
   const isDay = theme === "day";
   ctx.clearRect(0, 0, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-
-  const palette = getWorksCardPalette(isDay);
-  const presentation = createWorksCardPresentation(work, index);
+  const palette = isDay
+    ? { badgeFill: "rgba(255,255,255,0.3)", badgeStroke: "rgba(17,24,39,0.12)", fg: "rgba(17,24,39,0.92)", muted: "rgba(17,24,39,0.72)", shadow: "rgba(255,255,255,0.28)" }
+    : { badgeFill: "rgba(0,0,0,0.1)", badgeStroke: "rgba(255,255,255,0.12)", fg: "rgba(248,250,255,0.96)", muted: "rgba(255,255,255,0.92)", shadow: "rgba(0,0,0,0.4)" };
+  const p = createWorksCardPresentation(work, index);
 
   ctx.save();
   ctx.shadowBlur = 24;
@@ -930,61 +584,66 @@ function drawCardTexture(
   ctx.font = '600 40px "Avenir Next", "Segoe UI", sans-serif';
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  drawTextLine(ctx, presentation.title, 64, 84, 576);
+  drawTextLine(ctx, p.title, 64, 84, 576);
   ctx.restore();
 
   roundedRect(ctx, 64, 120, 96, 96, 20);
   ctx.fillStyle = palette.badgeFill;
   ctx.fill();
-  roundedRect(ctx, 64, 120, 96, 96, 20);
   ctx.strokeStyle = palette.badgeStroke;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  const avatar = getWorkAvatar(presentation.avatarUrl, onAvatarLoad);
-  let didDrawAvatar = false;
+  const avatar = getWorkAvatar(p.avatarUrl, onAvatarLoad);
+  let drewAvatar = false;
   if (avatar) {
     try {
       ctx.save();
       roundedRect(ctx, 64, 120, 96, 96, 20);
       ctx.clip();
       ctx.drawImage(avatar, 64, 120, 96, 96);
-      didDrawAvatar = true;
+      drewAvatar = true;
     } catch {
-      workAvatarFailures.add(presentation.avatarUrl);
+      workAvatarFailures.add(p.avatarUrl);
     } finally {
       ctx.restore();
     }
   }
-  if (!didDrawAvatar) {
+  if (!drewAvatar) {
     ctx.fillStyle = palette.fg;
     ctx.font = '600 27px "IBM Plex Mono", "Cascadia Code", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(presentation.orderLabel, 112, 168);
+    ctx.fillText(p.orderLabel, 112, 168);
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-
   ctx.fillStyle = palette.fg;
   ctx.font = '500 32px "Avenir Next", "Segoe UI", sans-serif';
-  drawTextLine(ctx, presentation.kind, 184, 154, 456);
+  drawTextLine(ctx, p.kind, 184, 154, 456);
 
   ctx.fillStyle = palette.muted;
   ctx.font = '400 24px "Avenir Next", "Segoe UI", sans-serif';
-  wrapText(ctx, presentation.description, 184, 188, 456, 28, 2);
+  const lines: string[] = [];
+  let cur = "";
+  for (const ch of Array.from(p.description)) {
+    const next = cur + ch;
+    if (ctx.measureText(next).width <= 456 || !cur) { cur = next; continue; }
+    lines.push(cur);
+    cur = ch;
+    if (lines.length >= 2) break;
+  }
+  if (lines.length < 2 && cur) lines.push(cur);
+  lines.slice(0, 2).forEach((line, i) => drawTextLine(ctx, `${line}${i === 1 && lines.length >= 2 ? "…" : ""}`, 184, 188 + i * 28, 456));
 
-  ctx.fillStyle = palette.muted;
   ctx.font = '500 25px "Avenir Next", "Segoe UI", sans-serif';
-  ctx.textAlign = "left";
-  ctx.fillText(presentation.actionLabels.website, 64, 344);
-  ctx.fillText(presentation.actionLabels.source, 64, 398);
-
+  ctx.fillText(p.actionLabels.website, 64, 344);
+  ctx.fillText(p.actionLabels.source, 64, 398);
   ctx.fillStyle = palette.fg;
   ctx.font = '600 25px "Avenir Next", "Segoe UI", sans-serif';
   ctx.textAlign = "right";
-  ctx.fillText(presentation.actionLabels.live, 640, 344);
-  ctx.fillText(presentation.actionLabels.github, 640, 398);
+  ctx.fillText(p.actionLabels.live, 640, 344);
+  ctx.fillText(p.actionLabels.github, 640, 398);
   ctx.textAlign = "left";
 }
 
@@ -998,10 +657,7 @@ export function applyGlassMaterialTheme(material: THREE.ShaderMaterial, theme: T
   material.uniforms.uTintStrength.value = isDay ? 0.18 : 0.075;
 }
 
-export function createWorksLiquidGlassMaterial(
-  backdropTexture: THREE.Texture,
-  theme: ThemeMode,
-) {
+export function createWorksLiquidGlassMaterial(backdropTexture: THREE.Texture, theme: ThemeMode) {
   const material = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
@@ -1015,9 +671,7 @@ export function createWorksLiquidGlassMaterial(
       uBaseColor: { value: new THREE.Color() },
       uBevelDepth: { value: WORKS_WEBGL_GLASS_PROFILE.bevelDepth },
       uBevelWidth: { value: WORKS_WEBGL_GLASS_PROFILE.bevelWidth },
-      uCardSize: {
-        value: new THREE.Vector2(WORKS_CARD_PRESET.width, WORKS_CARD_PRESET.height),
-      },
+      uCardSize: { value: new THREE.Vector2(WORKS_CARD_PRESET.width, WORKS_CARD_PRESET.height) },
       uDayBorderWidthPx: { value: WORKS_CARD_PRESET.dayBorderWidth },
       uDayMode: { value: 0 },
       uFrost: { value: WORKS_WEBGL_GLASS_PROFILE.frost },
@@ -1038,164 +692,95 @@ export function createWorksLiquidGlassMaterial(
   return material;
 }
 
-function createCard(
-  work: WorkProjectData,
-  index: number,
-  theme: ThemeMode,
-  geometry: THREE.PlaneGeometry,
-  backdropTexture: THREE.FramebufferTexture,
-) {
-  const canvas = createCanvas();
-  let cardTheme = theme;
-  let disposed = false;
-  let texture: THREE.CanvasTexture | null = null;
-  const redrawWithAvatar = () => {
-    if (disposed) return;
-    drawCardTexture(canvas, work, index, cardTheme);
-    if (texture) texture.needsUpdate = true;
-  };
-  drawCardTexture(canvas, work, index, theme, redrawWithAvatar);
-
-  texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  texture.generateMipmaps = false;
-  texture.minFilter = THREE.LinearFilter;
-
-  const cardMaterial = new THREE.MeshBasicMaterial({
-    alphaTest: 0.02,
-    color: 0xffffff,
-    depthTest: true,
-    depthWrite: false,
-    map: texture,
-    opacity: 1,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    transparent: true,
-  });
-  const cardMesh = new THREE.Mesh(geometry, cardMaterial);
-  cardMesh.name = `work-card-content-${work.slug}`;
-  cardMesh.position.z = 0.018;
-  cardMesh.renderOrder = 91;
-  cardMesh.layers.set(WORKS_ORBIT_CARD_RENDER_LAYER);
-
-  const glassMaterial = createWorksLiquidGlassMaterial(backdropTexture, theme);
-  glassMaterial.depthTest = true;
-
-  const glassMesh = new THREE.Mesh(geometry, glassMaterial);
-  glassMesh.name = `work-card-glass-${work.slug}`;
-  glassMesh.renderOrder = 90;
-  glassMesh.layers.set(WORKS_ORBIT_CARD_RENDER_LAYER);
-
-  const group = new THREE.Group();
-  group.name = `work-orbit-card-${work.slug}`;
-  group.add(glassMesh, cardMesh);
-
-  return {
-    cardMaterial,
-    cardMesh,
-    dispose() {
-      disposed = true;
-      texture.dispose();
-      cardMaterial.dispose();
-      glassMaterial.dispose();
-    },
-    glassMaterial,
-    glassMesh,
-    group,
-    redrawTexture(nextTheme: ThemeMode) {
-      if (disposed) return;
-      cardTheme = nextTheme;
-      drawCardTexture(canvas, work, index, nextTheme);
-      texture.needsUpdate = true;
-    },
-    texture,
-    work,
-  };
-}
-
-function createHitMesh(
-  geometry: THREE.PlaneGeometry,
-  material: THREE.MeshBasicMaterial,
-  hit: WorksOrbitCardHit,
-) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.userData = hit;
-  mesh.renderOrder = 120;
-  return mesh;
-}
-
 function createBackdropTexture(width: number, height: number) {
-  const texture = new THREE.FramebufferTexture(width, height);
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  return texture;
+  const tex = new THREE.FramebufferTexture(width, height);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
 }
 
-export function createWorksOrbitCards({ theme, works }: WorksOrbitCardsOptions): WorksOrbitCards {
+export function createWorksOrbitCards({ theme, works }: { theme: ThemeMode; works: WorkProjectData[] }): WorksOrbitCards {
   const group = new THREE.Group();
   group.name = "works-orbit-cards";
   group.visible = false;
 
   let backdropTexture = createBackdropTexture(1, 1);
   const cardGeometry = new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
+  const makeHitGeo = (r: WorksLocalRect) => new THREE.PlaneGeometry(r.right - r.left, r.top - r.bottom);
   const actionHitGeometries = {
-    live: new THREE.PlaneGeometry(
-      WORKS_ACTION_LOCAL_RECTS.live.right - WORKS_ACTION_LOCAL_RECTS.live.left,
-      WORKS_ACTION_LOCAL_RECTS.live.top - WORKS_ACTION_LOCAL_RECTS.live.bottom,
-    ),
-    github: new THREE.PlaneGeometry(
-      WORKS_ACTION_LOCAL_RECTS.github.right - WORKS_ACTION_LOCAL_RECTS.github.left,
-      WORKS_ACTION_LOCAL_RECTS.github.top - WORKS_ACTION_LOCAL_RECTS.github.bottom,
-    ),
+    live: makeHitGeo(WORKS_ACTION_LOCAL_RECTS.live),
+    github: makeHitGeo(WORKS_ACTION_LOCAL_RECTS.github),
   };
-  const hitMaterial = new THREE.MeshBasicMaterial({
-    depthTest: false,
-    depthWrite: false,
-    opacity: 0,
-    side: THREE.DoubleSide,
-    transparent: true,
-  });
+  // visible: false skips all 10 invisible hit-mesh draw calls while preserving Three.js Raycaster hits.
+  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
 
   const hitMeshes: THREE.Mesh[] = [];
   const cards = works.map((work, index) => {
-    const card = createCard(work, index, theme, cardGeometry, backdropTexture);
-    const liveHit: WorksOrbitCardHit = {
-      action: "live",
-      slug: work.slug,
-      url: work.liveUrl,
+    const canvas = document.createElement("canvas");
+    canvas.width = TEXTURE_WIDTH;
+    canvas.height = TEXTURE_HEIGHT;
+    let cardTheme = theme;
+    let disposed = false;
+    let texture: THREE.CanvasTexture | null = null;
+    drawCardTexture(canvas, work, index, theme, () => {
+      if (disposed) return;
+      drawCardTexture(canvas, work, index, cardTheme);
+      if (texture) texture.needsUpdate = true;
+    });
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+
+    const cardMaterial = new THREE.MeshBasicMaterial({
+      alphaTest: 0.02, color: 0xffffff, depthTest: true, depthWrite: false,
+      map: texture, opacity: 1, side: THREE.DoubleSide, toneMapped: false, transparent: true,
+    });
+    const cardMesh = new THREE.Mesh(cardGeometry, cardMaterial);
+    cardMesh.name = `work-card-content-${work.slug}`;
+    cardMesh.position.z = 0.018;
+    cardMesh.renderOrder = 91;
+    cardMesh.layers.set(WORKS_ORBIT_CARD_RENDER_LAYER);
+
+    const glassMaterial = createWorksLiquidGlassMaterial(backdropTexture, theme);
+    glassMaterial.depthTest = true;
+    const glassMesh = new THREE.Mesh(cardGeometry, glassMaterial);
+    glassMesh.name = `work-card-glass-${work.slug}`;
+    glassMesh.renderOrder = 90;
+    glassMesh.layers.set(WORKS_ORBIT_CARD_RENDER_LAYER);
+
+    const liveHit: WorksOrbitCardHit = { action: "live", slug: work.slug, url: work.liveUrl };
+    const githubHit: WorksOrbitCardHit = { action: "github", slug: work.slug, url: work.githubUrl };
+    const makeHitMesh = (geo: THREE.PlaneGeometry, rect: WorksLocalRect, hit: WorksOrbitCardHit) => {
+      const m = new THREE.Mesh(geo, hitMaterial);
+      m.userData = hit;
+      m.renderOrder = 120;
+      m.position.set((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, 0.03);
+      return m;
     };
-    const githubHit: WorksOrbitCardHit = {
-      action: "github",
-      slug: work.slug,
-      url: work.githubUrl,
-    };
-    const liveHitMesh = createHitMesh(actionHitGeometries.live, hitMaterial, liveHit);
-    liveHitMesh.position.set(
-      (WORKS_ACTION_LOCAL_RECTS.live.left + WORKS_ACTION_LOCAL_RECTS.live.right) / 2,
-      (WORKS_ACTION_LOCAL_RECTS.live.top + WORKS_ACTION_LOCAL_RECTS.live.bottom) / 2,
-      0.03,
-    );
-    const githubHitMesh = createHitMesh(actionHitGeometries.github, hitMaterial, githubHit);
-    githubHitMesh.position.set(
-      (WORKS_ACTION_LOCAL_RECTS.github.left + WORKS_ACTION_LOCAL_RECTS.github.right) / 2,
-      (WORKS_ACTION_LOCAL_RECTS.github.top + WORKS_ACTION_LOCAL_RECTS.github.bottom) / 2,
-      0.03,
-    );
-    card.group.add(liveHitMesh, githubHitMesh);
+    const liveHitMesh = makeHitMesh(actionHitGeometries.live, WORKS_ACTION_LOCAL_RECTS.live, liveHit);
+    const githubHitMesh = makeHitMesh(actionHitGeometries.github, WORKS_ACTION_LOCAL_RECTS.github, githubHit);
     hitMeshes.push(liveHitMesh, githubHitMesh);
 
-    group.add(card.group);
+    const cardGroup = new THREE.Group();
+    cardGroup.name = `work-orbit-card-${work.slug}`;
+    cardGroup.add(glassMesh, cardMesh, liveHitMesh, githubHitMesh);
+    group.add(cardGroup);
+
     return {
-      ...card,
-      githubHit,
-      hoverScale: 1,
-      hoverTilt: new THREE.Vector2(),
-      index,
-      liveHit,
+      cardMaterial, cardMesh, glassMaterial, glassMesh, group: cardGroup, texture, work, index,
+      liveHit, githubHit, hoverScale: 1, hoverTilt: new THREE.Vector2(),
+      dispose() { disposed = true; texture.dispose(); cardMaterial.dispose(); glassMaterial.dispose(); },
+      redrawTexture(nextTheme: ThemeMode) {
+        if (disposed) return;
+        cardTheme = nextTheme;
+        drawCardTexture(canvas, work, index, nextTheme);
+        texture.needsUpdate = true;
+      },
     };
   });
-  const cardsBySlug = new Map(cards.map((card) => [card.work.slug, card]));
+  const cardsBySlug = new Map(cards.map((c) => [c.work.slug, c]));
 
   let hoveredSlug: string | null = null;
   let interaction: CardInteractionState | null = null;
@@ -1208,48 +793,36 @@ export function createWorksOrbitCards({ theme, works }: WorksOrbitCardsOptions):
   let layoutTarget = 0;
   const phaseOffsets = new Map<string, number>();
   const returnStates = new Map<string, CardReturnState>();
-  const screenHits = new Map<string, CardScreenHit>();
+  let screenHits = new Map<string, CardScreenHit>();
+  let prevScreenHits = new Map<string, CardScreenHit>();
   let caseSlots: WorksCaseGridSlot[] = [];
-  let caseSlotsViewportHeight = -1;
-  let caseSlotsViewportWidth = -1;
+  let caseW = -1;
+  let caseH = -1;
 
-  function resolveCaseSlots(viewport: WorksOrbitCardsUpdateOptions["viewport"]) {
-    if (
-      viewport.width === caseSlotsViewportWidth &&
-      viewport.height === caseSlotsViewportHeight &&
-      caseSlots.length === cards.length
-    ) {
-      return caseSlots;
-    }
-
+  function resolveCaseSlots(viewport: { width: number; height: number }) {
+    if (viewport.width === caseW && viewport.height === caseH && caseSlots.length === cards.length) return caseSlots;
     const layout = resolveWorksCaseGridLayout(cards.length, viewport);
-    caseSlots = cards.map((_card, index) => {
-      const slot = getWorksCaseGridSlotFromLayout(index, layout);
+    caseSlots = cards.map((_, i) => {
+      const slot = getCaseSlotFromLayout(i, layout);
       slot.x += viewport.width * 0.5;
       return slot;
     });
-    caseSlotsViewportWidth = viewport.width;
-    caseSlotsViewportHeight = viewport.height;
+    caseW = viewport.width;
+    caseH = viewport.height;
     return caseSlots;
   }
 
-  function findTopScreenHit(pointerNdc: THREE.Vector2) {
-    let topHit: CardScreenHit | undefined;
-    for (const screenHit of screenHits.values()) {
-      const containsPointer = containsPoint(screenHit, pointerNdc);
-      if (containsPointer && (!topHit || screenHit.frontness > topHit.frontness)) {
-        topHit = screenHit;
-      }
+  function findTopScreenHit(p: THREE.Vector2) {
+    let top: CardScreenHit | undefined;
+    for (const hit of screenHits.values()) {
+      if (containsPoint(hit, p) && (!top || hit.frontness > top.frontness)) top = hit;
     }
-    return topHit;
+    return top;
   }
 
-  function findTopActionHit(pointerNdc: THREE.Vector2) {
-    const screenHit = findTopScreenHit(pointerNdc);
-    if (!screenHit) return null;
-    if (containsPoint(screenHit.actions.live, pointerNdc)) return screenHit.liveHit;
-    if (containsPoint(screenHit.actions.github, pointerNdc)) return screenHit.githubHit;
-    return null;
+  function pickFallback(raycaster: THREE.Raycaster): WorksOrbitCardHit | null {
+    const hit = raycaster.intersectObjects(hitMeshes, false)[0]?.object.userData as Partial<WorksOrbitCardHit> | undefined;
+    return hit?.slug && hit.action && hit.url ? { action: hit.action, slug: hit.slug, url: hit.url } : null;
   }
 
   return {
@@ -1260,11 +833,7 @@ export function createWorksOrbitCards({ theme, works }: WorksOrbitCardsOptions):
       returnStates.delete(card.work.slug);
       interaction = {
         grabOffset: null,
-        hit: {
-          action: "live",
-          slug: card.work.slug,
-          url: card.work.liveUrl,
-        },
+        hit: { action: "live", slug: card.work.slug, url: card.work.liveUrl },
         pickupElapsed: 0,
         pointerNdc: pointerNdc.clone(),
         slug: card.work.slug,
@@ -1277,53 +846,28 @@ export function createWorksOrbitCards({ theme, works }: WorksOrbitCardsOptions):
       hoveredSlug = card.work.slug;
     },
     captureBackdrop(renderer) {
-      renderer.getDrawingBufferSize(framebufferSize);
-      const width = Math.max(1, Math.round(framebufferSize.x));
-      const height = Math.max(1, Math.round(framebufferSize.y));
-      const image = backdropTexture.image as { height: number; width: number };
-
-      if (image.width !== width || image.height !== height) {
-        const previousTexture = backdropTexture;
-        backdropTexture = createBackdropTexture(width, height);
-
-        for (const card of cards) {
-          card.glassMaterial.uniforms.uBackdrop.value = backdropTexture;
-        }
-
-        previousTexture.dispose();
+      renderer.getDrawingBufferSize(fbSize);
+      const w = Math.max(1, Math.round(fbSize.x));
+      const h = Math.max(1, Math.round(fbSize.y));
+      const img = backdropTexture.image as { height: number; width: number };
+      if (img.width !== w || img.height !== h) {
+        const prev = backdropTexture;
+        backdropTexture = createBackdropTexture(w, h);
+        for (const card of cards) card.glassMaterial.uniforms.uBackdrop.value = backdropTexture;
+        prev.dispose();
       }
-
-      for (const card of cards) {
-        (card.glassMaterial.uniforms.uResolution.value as THREE.Vector2).set(width, height);
-      }
-
+      for (const card of cards) (card.glassMaterial.uniforms.uResolution.value as THREE.Vector2).set(w, h);
       renderer.copyFramebufferToTexture(backdropTexture);
     },
-    clearInteraction() {
-      interaction = null;
-    },
-    drag(pointerNdc) {
-      if (!interaction) return;
-      interaction.pointerNdc.copy(pointerNdc);
-    },
-    getActionScreenBounds(hit) {
-      return screenHits.get(hit.slug)?.actions[hit.action] ?? null;
-    },
+    clearInteraction() { interaction = null; },
+    drag(pointerNdc) { interaction?.pointerNdc.copy(pointerNdc); },
+    getActionScreenBounds: (hit) => screenHits.get(hit.slug)?.actions[hit.action] ?? null,
     getScreenBounds(slug) {
-      const bounds = screenHits.get(slug);
-      if (!bounds) return null;
-      return {
-        corners: bounds.corners,
-        halfHeight: bounds.halfHeight,
-        halfWidth: bounds.halfWidth,
-        x: bounds.x,
-        y: bounds.y,
-      };
+      const b = screenHits.get(slug);
+      return b ? { corners: b.corners, halfHeight: b.halfHeight, halfWidth: b.halfWidth, x: b.x, y: b.y } : null;
     },
     dispose() {
-      for (const card of cards) {
-        card.dispose();
-      }
+      for (const card of cards) card.dispose();
       backdropTexture.dispose();
       cardGeometry.dispose();
       actionHitGeometries.live.dispose();
@@ -1331,409 +875,218 @@ export function createWorksOrbitCards({ theme, works }: WorksOrbitCardsOptions):
       hitMaterial.dispose();
       group.clear();
     },
-    isInteracting() {
-      return interaction !== null;
-    },
-    isLayoutTransitioning() {
-      return Math.abs(layoutProgress - layoutTarget) > LAYOUT_TRANSITION_EPSILON;
-    },
+    isInteracting: () => interaction !== null,
+    isLayoutTransitioning: () => Math.abs(layoutProgress - layoutTarget) > LAYOUT_EPS,
     pick(raycaster, pointerNdc) {
       if (!group.visible || !interactionEnabled) return null;
-
-      if (pointerNdc) return findTopActionHit(pointerNdc);
-
-      const intersections = raycaster.intersectObjects(hitMeshes, false);
-      const hit = intersections[0]?.object.userData as Partial<WorksOrbitCardHit> | undefined;
-      if (hit?.slug && hit.action && hit.url) {
-        return {
-          action: hit.action,
-          slug: hit.slug,
-          url: hit.url,
-        };
-      }
-
+      if (!pointerNdc) return pickFallback(raycaster);
+      const top = findTopScreenHit(pointerNdc);
+      if (!top) return null;
+      if (containsPoint(top.actions.live, pointerNdc)) return top.liveHit;
+      if (containsPoint(top.actions.github, pointerNdc)) return top.githubHit;
       return null;
     },
     pickHover(raycaster, pointerNdc) {
       if (!group.visible || !interactionEnabled) return null;
-
-      if (pointerNdc) return findTopScreenHit(pointerNdc)?.liveHit ?? null;
-
-      const intersections = raycaster.intersectObjects(hitMeshes, false);
-      const hit = intersections[0]?.object.userData as Partial<WorksOrbitCardHit> | undefined;
-      if (hit?.slug && hit.action && hit.url) {
-        return {
-          action: hit.action,
-          slug: hit.slug,
-          url: hit.url,
-        };
-      }
-
-      return null;
+      return pointerNdc ? (findTopScreenHit(pointerNdc)?.liveHit ?? null) : pickFallback(raycaster);
     },
     release(elapsed) {
       if (!interaction) return null;
-
-      const activeInteraction = interaction;
-      const card = cardsBySlug.get(activeInteraction.slug);
+      const active = interaction;
+      const card = cardsBySlug.get(active.slug);
       interaction = null;
-
       if (!card) return null;
       hoveredSlug = card.work.slug;
-
-      if (isWorksLaunchZone(activeInteraction.pointerNdc)) {
+      if (isWorksLaunchZone(active.pointerNdc)) {
         returnStates.delete(card.work.slug);
-        return {
-          action: "launch",
-          url: card.work.liveUrl || activeInteraction.hit.url,
-        };
+        return { action: "launch", url: card.work.liveUrl || active.hit.url };
       }
-
-      const localX = (card.group.position.x - lastCenter.x) / lastRadii.radiusX;
-      const localZ = (card.group.position.z - lastCenter.z) / lastRadii.radiusZ;
-      const projectedAngle = Math.atan2(localZ, localX);
-      phaseOffsets.set(
-        card.work.slug,
-        projectedAngle - getBaseAngle(card.index, cards.length, elapsed),
+      const angle = Math.atan2(
+        (card.group.position.z - lastCenter.z) / lastRadii.radiusZ,
+        (card.group.position.x - lastCenter.x) / lastRadii.radiusX,
       );
+      const baseAngle = (card.index / Math.max(cards.length, 1)) * TAU - Math.PI * 0.12 + elapsed * ORBIT_SPEED;
+      phaseOffsets.set(card.work.slug, angle - baseAngle);
       returnStates.set(card.work.slug, {
         startedAt: elapsed,
         startPosition: card.group.position.clone(),
         startScale: card.group.scale.x,
       });
-
       return { action: "resume" };
     },
-    setHovered(hit) {
-      hoveredSlug = interactionEnabled ? (hit?.slug ?? null) : null;
-    },
+    setHovered(hit) { hoveredSlug = interactionEnabled ? (hit?.slug ?? null) : null; },
     setTheme(nextTheme) {
-      cards.forEach((card) => {
+      for (const card of cards) {
         card.redrawTexture(nextTheme);
         applyGlassMaterialTheme(card.glassMaterial, nextTheme);
-      });
+      }
     },
     update({ camera, center, delta, elapsed, layout, pointerNdc, reducedMotion, viewport, visible }) {
-      const nextLayoutTarget = layout === "case" ? 1 : 0;
-      if (nextLayoutTarget !== layoutTarget) {
+      const nextTarget = layout === "case" ? 1 : 0;
+      if (nextTarget !== layoutTarget) {
         layoutTransitionStart = layoutProgress;
         layoutTransitionElapsed = 0;
-        layoutTarget = nextLayoutTarget;
+        layoutTarget = nextTarget;
         interaction = null;
         hoveredSlug = null;
         returnStates.clear();
       }
-
       if (reducedMotion) {
         layoutProgress = layoutTarget;
-      } else if (Math.abs(layoutProgress - layoutTarget) > LAYOUT_TRANSITION_EPSILON) {
+      } else if (Math.abs(layoutProgress - layoutTarget) > LAYOUT_EPS) {
         layoutTransitionElapsed += Math.max(delta, 0);
-        const distance = Math.max(Math.abs(layoutTarget - layoutTransitionStart), 0.001);
-        const progress = clamp(
-          layoutTransitionElapsed / (LAYOUT_TRANSITION_DURATION * distance),
-          0,
-          1,
-        );
-        layoutProgress = THREE.MathUtils.lerp(
-          layoutTransitionStart,
-          layoutTarget,
-          easeLayoutTransition(progress),
-        );
-        if (progress >= 1) layoutProgress = layoutTarget;
+        const dist = Math.max(Math.abs(layoutTarget - layoutTransitionStart), 0.001);
+        const t = clamp(layoutTransitionElapsed / (LAYOUT_DURATION * dist), 0, 1);
+        layoutProgress = t >= 1 ? layoutTarget : THREE.MathUtils.lerp(layoutTransitionStart, layoutTarget, easeLayout(t));
       }
 
-      const targetViewAlpha = visible ? 1 : 0;
+      const targetAlpha = visible ? 1 : 0;
       if (!visible) {
         viewAlpha = 0;
         hasResolvedVisibility = true;
       } else if (!hasResolvedVisibility || reducedMotion) {
-        viewAlpha = targetViewAlpha;
+        viewAlpha = targetAlpha;
         hasResolvedVisibility = true;
       } else {
-        viewAlpha = THREE.MathUtils.lerp(
-          viewAlpha,
-          targetViewAlpha,
-          getLerpAlpha(delta, VIEW_TRANSITION_SPEED),
-        );
-        if (Math.abs(viewAlpha - targetViewAlpha) <= VIEW_TRANSITION_EPSILON) {
-          viewAlpha = targetViewAlpha;
-        }
+        viewAlpha = THREE.MathUtils.lerp(viewAlpha, targetAlpha, lerpAlpha(delta, 12));
+        if (Math.abs(viewAlpha - targetAlpha) <= 0.002) viewAlpha = targetAlpha;
       }
 
-      interactionEnabled =
-        visible && Math.abs(layoutProgress - layoutTarget) <= LAYOUT_TRANSITION_EPSILON;
+      interactionEnabled = visible && Math.abs(layoutProgress - layoutTarget) <= LAYOUT_EPS;
       group.visible = visible || viewAlpha > 0;
-      cards.forEach((card) => {
+      for (const card of cards) {
         card.cardMaterial.opacity = viewAlpha;
         card.glassMaterial.uniforms.uViewAlpha.value = viewAlpha;
-      });
-
+      }
       if (!visible) {
         interaction = null;
         hoveredSlug = null;
         screenHits.clear();
       }
       if (!group.visible) {
-        cards.forEach((card) => {
-          card.hoverScale = 1;
-          card.hoverTilt.set(0, 0);
-        });
+        for (const card of cards) { card.hoverScale = 1; card.hoverTilt.set(0, 0); }
         return;
       }
 
       const radii = getWorksOrbitRadii(viewport.width);
       const activePointer = interaction?.pointerNdc ?? pointerNdc;
-      const pointerX = (activePointer?.x ?? 0) * 0.5 + 0.5;
-      const pointerY = (activePointer?.y ?? 0) * 0.5 + 0.5;
+      const px = (activePointer?.x ?? 0) * 0.5 + 0.5;
+      const py = (activePointer?.y ?? 0) * 0.5 + 0.5;
       lastCenter.copy(center);
       lastRadii = radii;
-      const previousScreenHits = new Map(screenHits);
+      // Swap double-buffered maps instead of allocating a new Map every frame.
+      const tmp = prevScreenHits;
+      prevScreenHits = screenHits;
+      screenHits = tmp;
       screenHits.clear();
-      const activeCaseSlots = resolveCaseSlots(viewport);
-      cards.forEach((card, index) => {
+
+      const needsCase = layoutProgress > 0;
+      const needsOrbit = layoutProgress < 1;
+      const activeCaseSlots = needsCase ? resolveCaseSlots(viewport) : null;
+
+      for (let index = 0; index < cards.length; index++) {
+        const card = cards[index]!;
         const frame = createWorksOrbitCardFrame({
-          center,
-          count: cards.length,
-          elapsed,
-          index,
+          center, count: cards.length, elapsed, index,
           phaseOffset: phaseOffsets.get(card.work.slug) ?? 0,
-          radiusX: radii.radiusX,
-          radiusY: radii.radiusY,
-          radiusZ: radii.radiusZ,
-          reducedMotion,
+          radiusX: radii.radiusX, radiusY: radii.radiusY, radiusZ: radii.radiusZ, reducedMotion,
         });
         const hovered = hoveredSlug === card.work.slug;
-        const activeInteraction = interaction?.slug === card.work.slug ? interaction : null;
-        const returnState = returnStates.get(card.work.slug);
-        const hoverTarget = hovered || activeInteraction ? 1 : 0;
-        const currentHover = card.glassMaterial.uniforms.uHover.value as number;
-        card.glassMaterial.uniforms.uHover.value = reducedMotion
-          ? hoverTarget
-          : THREE.MathUtils.lerp(currentHover, hoverTarget, getLerpAlpha(delta, 10));
-        (card.glassMaterial.uniforms.uPointer.value as THREE.Vector2).set(
-          reducedMotion ? 0.5 : pointerX,
-          reducedMotion ? 0.5 : pointerY,
-        );
+        const activeDrag = interaction?.slug === card.work.slug ? interaction : null;
+        const hoverTarget = hovered || activeDrag ? 1 : 0;
+        const curHover = card.glassMaterial.uniforms.uHover.value as number;
+        card.glassMaterial.uniforms.uHover.value = reducedMotion ? hoverTarget : THREE.MathUtils.lerp(curHover, hoverTarget, lerpAlpha(delta, 10));
+        (card.glassMaterial.uniforms.uPointer.value as THREE.Vector2).set(reducedMotion ? 0.5 : px, reducedMotion ? 0.5 : py);
 
-        const orbitRotationZ = (index - 1) * 0.025;
-        const cardRotationZ = THREE.MathUtils.lerp(orbitRotationZ, 0, layoutProgress);
-        const caseSlot = activeCaseSlots[index]!;
-        const previousScreenHit = previousScreenHits.get(card.work.slug);
-        const hoverTiltActive =
-          hovered && !activeInteraction && Boolean(pointerNdc) && Boolean(previousScreenHit) && !reducedMotion;
-        const hoverTiltTargetX = hoverTiltActive
-          ? clamp(
-              (pointerNdc!.y - previousScreenHit!.y) / previousScreenHit!.halfHeight,
-              -1,
-              1,
-            ) * CARD_HOVER_MAX_TILT
-          : 0;
-        const hoverTiltTargetY = hoverTiltActive
-          ? clamp(
-              (pointerNdc!.x - previousScreenHit!.x) / previousScreenHit!.halfWidth,
-              -1,
-              1,
-            ) * CARD_HOVER_MAX_TILT
-          : 0;
-        const hoverTiltLerp = reducedMotion ? 1 : getLerpAlpha(delta, CARD_HOVER_TILT_SPEED);
-        card.hoverTilt.set(
-          THREE.MathUtils.lerp(card.hoverTilt.x, hoverTiltTargetX, hoverTiltLerp),
-          THREE.MathUtils.lerp(card.hoverTilt.y, hoverTiltTargetY, hoverTiltLerp),
-        );
-        if (activeInteraction) {
-          const pointerPosition = getPointerWorldPosition(
-            activeInteraction.pointerNdc,
-            camera,
-            dragPosition,
-          );
-          if (!activeInteraction.grabOffset) {
-            screenPosition.copy(activeInteraction.startPosition).project(camera);
-            dragCardCenterNdc.set(screenPosition.x, screenPosition.y);
-            getPointerWorldPosition(dragCardCenterNdc, camera, dragCardCenterPosition);
-            getPointerWorldPosition(
-              activeInteraction.startPointerNdc,
-              camera,
-              dragTargetPosition,
-            );
-            activeInteraction.grabOffset = dragCardCenterPosition
-              .clone()
-              .sub(dragTargetPosition);
+        const prevHit = prevScreenHits.get(card.work.slug);
+        const tiltActive = hovered && !activeDrag && Boolean(pointerNdc) && Boolean(prevHit) && !reducedMotion;
+        const tiltX = tiltActive ? clamp((pointerNdc!.y - prevHit!.y) / prevHit!.halfHeight, -1, 1) * HOVER_MAX_TILT : 0;
+        const tiltY = tiltActive ? clamp((pointerNdc!.x - prevHit!.x) / prevHit!.halfWidth, -1, 1) * HOVER_MAX_TILT : 0;
+        const tiltLerp = reducedMotion ? 1 : lerpAlpha(delta, 10);
+        card.hoverTilt.set(THREE.MathUtils.lerp(card.hoverTilt.x, tiltX, tiltLerp), THREE.MathUtils.lerp(card.hoverTilt.y, tiltY, tiltLerp));
+
+        if (activeDrag) {
+          const pWorld = getPointerWorld(activeDrag.pointerNdc, camera, dragPos);
+          if (!activeDrag.grabOffset) {
+            screenPos.copy(activeDrag.startPosition).project(camera);
+            dragCenterNdc.set(screenPos.x, screenPos.y);
+            getPointerWorld(dragCenterNdc, camera, dragCenterPos);
+            getPointerWorld(activeDrag.startPointerNdc, camera, dragTargetPos);
+            activeDrag.grabOffset = dragCenterPos.clone().sub(dragTargetPos);
           }
-          dragTargetPosition.copy(pointerPosition).add(activeInteraction.grabOffset);
-          const strength = getWorksCenterMagnetStrength(
-            activeInteraction.pointerNdc,
-            reducedMotion,
-          );
-          const targetScale = getDragScale(camera, frame.scale, strength);
-          const pickupDuration = reducedMotion
-            ? DRAG_PICKUP_DURATION_REDUCED
-            : DRAG_PICKUP_DURATION;
-          activeInteraction.pickupElapsed += delta;
-          const pickupProgress = clamp(
-            activeInteraction.pickupElapsed / pickupDuration,
-            0,
-            1,
-          );
-          const pickupEase = easePickup(pickupProgress);
-          dragTargetQuaternion.copy(camera.quaternion);
-
-          if (pickupProgress < 1) {
-            card.group.position.lerpVectors(
-              activeInteraction.startPosition,
-              dragTargetPosition,
-              pickupEase,
-            );
-            card.group.scale.setScalar(
-              THREE.MathUtils.lerp(
-                activeInteraction.startScale,
-                targetScale,
-                pickupEase,
-              ),
-            );
-            card.group.quaternion.slerpQuaternions(
-              activeInteraction.startQuaternion,
-              dragTargetQuaternion,
-              pickupEase,
-            );
+          dragTargetPos.copy(pWorld).add(activeDrag.grabOffset);
+          const targetScale = getDragScale(camera, frame.scale, getWorksCenterMagnetStrength(activeDrag.pointerNdc, reducedMotion));
+          activeDrag.pickupElapsed += delta;
+          const pProg = clamp(activeDrag.pickupElapsed / (reducedMotion ? 0.12 : 0.32), 0, 1);
+          const pEase = easePickup(pProg);
+          dragTargetQuat.copy(camera.quaternion);
+          if (pProg < 1) {
+            card.group.position.lerpVectors(activeDrag.startPosition, dragTargetPos, pEase);
+            card.group.scale.setScalar(THREE.MathUtils.lerp(activeDrag.startScale, targetScale, pEase));
+            card.group.quaternion.slerpQuaternions(activeDrag.startQuaternion, dragTargetQuat, pEase);
           } else {
-            card.group.position.lerp(
-              dragTargetPosition,
-              getLerpAlpha(delta, DRAG_LERP_SPEED),
-            );
-            card.group.scale.setScalar(
-              THREE.MathUtils.lerp(
-                card.group.scale.x,
-                targetScale,
-                getLerpAlpha(delta, DRAG_SCALE_LERP_SPEED),
-              ),
-            );
-            card.group.quaternion.slerp(
-              dragTargetQuaternion,
-              getLerpAlpha(delta, DRAG_ROTATION_LERP_SPEED),
-            );
+            card.group.position.lerp(dragTargetPos, lerpAlpha(delta, 18));
+            card.group.scale.setScalar(THREE.MathUtils.lerp(card.group.scale.x, targetScale, lerpAlpha(delta, 11)));
+            card.group.quaternion.slerp(dragTargetQuat, lerpAlpha(delta, 12));
           }
-
-          const interactionRenderOrder = Math.round(
-            THREE.MathUtils.lerp(
-              activeInteraction.startRenderOrder,
-              INTERACTION_RENDER_ORDER,
-              pickupEase,
-            ),
-          );
-          card.group.renderOrder = interactionRenderOrder;
-          card.cardMesh.renderOrder = interactionRenderOrder;
-          card.glassMesh.renderOrder = interactionRenderOrder - 1;
-          card.cardMaterial.opacity = viewAlpha;
+          const order = Math.round(THREE.MathUtils.lerp(activeDrag.startRenderOrder, 1000, pEase));
+          card.group.renderOrder = order;
+          card.cardMesh.renderOrder = order;
+          card.glassMesh.renderOrder = order - 1;
           card.cardMaterial.color.set("#ffffff");
-          if (interactionEnabled) {
-            screenHits.set(
-              card.work.slug,
-              getCardScreenHit(
-                camera,
-                card.group,
-                activeInteraction.hit,
-                card.githubHit,
-                1,
-              ),
-            );
-          }
-          return;
+          if (interactionEnabled) screenHits.set(card.work.slug, buildScreenHit(camera, card.group, activeDrag.hit, card.githubHit, 1));
+          continue;
         }
 
+        const rotZ = THREE.MathUtils.lerp((index - 1) * 0.025, 0, layoutProgress);
         card.group.quaternion.copy(camera.quaternion);
         card.group.rotateX(card.hoverTilt.x);
         card.group.rotateY(card.hoverTilt.y);
-        card.group.rotateZ(cardRotationZ);
+        card.group.rotateZ(rotZ);
 
-        orbitPosition.set(frame.position.x, frame.position.y, frame.position.z);
         const viewScale = 0.965 + viewAlpha * 0.035;
-        const hoverScaleTarget =
-          hovered && !reducedMotion
-            ? THREE.MathUtils.lerp(
-                ORBIT_CARD_HOVER_SCALE,
-                CASE_CARD_HOVER_SCALE,
-                layoutProgress,
-              )
-            : 1;
-        card.hoverScale = reducedMotion
-          ? 1
-          : THREE.MathUtils.lerp(
-              card.hoverScale,
-              hoverScaleTarget,
-              getLerpAlpha(delta, CARD_HOVER_SCALE_SPEED),
-            );
-        const orbitScale = frame.scale * card.hoverScale * viewScale;
-        constrainOrbitPositionToViewport(
-          camera,
-          orbitPosition,
-          orbitScale,
-          cardRotationZ,
-          viewport,
-        );
-        const caseScale = setCaseWorldPositionAndGetScale(
-          camera,
-          caseSlot,
-          viewport,
-        );
-        resolvedPosition.lerpVectors(orbitPosition, casePosition, layoutProgress);
-        const resolvedCaseScale = caseScale * card.hoverScale * viewScale;
-        const resolvedScale = THREE.MathUtils.lerp(
-          orbitScale,
-          resolvedCaseScale,
-          layoutProgress,
-        );
-        const orbitRenderOrder = Math.round(90 + frame.frontness * 50);
-        const caseRenderOrder = 100 + index;
-        const cardRenderOrder = Math.round(
-          THREE.MathUtils.lerp(orbitRenderOrder, caseRenderOrder, layoutProgress),
-        );
-        let resolvedRenderOrder = cardRenderOrder;
+        const hoverScaleTarget = hovered && !reducedMotion ? THREE.MathUtils.lerp(1.08, 1.025, layoutProgress) : 1;
+        card.hoverScale = reducedMotion ? 1 : THREE.MathUtils.lerp(card.hoverScale, hoverScaleTarget, lerpAlpha(delta, 8));
 
-        if (returnState) {
-          const duration = reducedMotion
-            ? RETURN_ANIMATION_DURATION_REDUCED
-            : RETURN_ANIMATION_DURATION;
-          const progress = clamp((elapsed - returnState.startedAt) / duration, 0, 1);
-          const easedProgress = 1 - (1 - progress) ** 3;
+        let orbitScale = frame.scale * card.hoverScale * viewScale;
+        if (needsOrbit) {
+          orbitPos.set(frame.position.x, frame.position.y, frame.position.z);
+          constrainOrbitToViewport(camera, orbitPos, orbitScale, rotZ, viewport);
+        }
+        let caseScale = orbitScale;
+        if (needsCase) {
+          caseScale = setCasePositionAndScale(camera, activeCaseSlots![index]!, viewport) * card.hoverScale * viewScale;
+        }
 
-          card.group.position.lerpVectors(
-            returnState.startPosition,
-            resolvedPosition,
-            easedProgress,
-          );
-          card.group.scale.setScalar(
-            THREE.MathUtils.lerp(returnState.startScale, resolvedScale, easedProgress),
-          );
-          resolvedRenderOrder = Math.round(
-            THREE.MathUtils.lerp(INTERACTION_RENDER_ORDER, cardRenderOrder, easedProgress),
-          );
+        if (layoutProgress === 0) resolvedPos.copy(orbitPos);
+        else if (layoutProgress === 1) resolvedPos.copy(casePos);
+        else resolvedPos.lerpVectors(orbitPos, casePos, layoutProgress);
 
-          if (progress >= 1) {
-            returnStates.delete(card.work.slug);
-          }
+        const resolvedScale = layoutProgress === 0 ? orbitScale : layoutProgress === 1 ? caseScale : THREE.MathUtils.lerp(orbitScale, caseScale, layoutProgress);
+        const cardOrder = Math.round(THREE.MathUtils.lerp(Math.round(90 + frame.frontness * 50), 100 + index, layoutProgress));
+        let finalOrder = cardOrder;
+
+        const ret = returnStates.get(card.work.slug);
+        if (ret) {
+          const t = clamp((elapsed - ret.startedAt) / (reducedMotion ? 0.18 : 0.38), 0, 1);
+          const eased = 1 - (1 - t) ** 3;
+          card.group.position.lerpVectors(ret.startPosition, resolvedPos, eased);
+          card.group.scale.setScalar(THREE.MathUtils.lerp(ret.startScale, resolvedScale, eased));
+          finalOrder = Math.round(THREE.MathUtils.lerp(1000, cardOrder, eased));
+          if (t >= 1) returnStates.delete(card.work.slug);
         } else {
-          card.group.position.copy(resolvedPosition);
+          card.group.position.copy(resolvedPos);
           card.group.scale.setScalar(resolvedScale);
         }
 
-        card.group.renderOrder = resolvedRenderOrder;
-        card.cardMesh.renderOrder = resolvedRenderOrder;
-        card.glassMesh.renderOrder = resolvedRenderOrder - 1;
-        card.cardMaterial.opacity = viewAlpha;
+        card.group.renderOrder = finalOrder;
+        card.cardMesh.renderOrder = finalOrder;
+        card.glassMesh.renderOrder = finalOrder - 1;
         card.cardMaterial.color.set("#ffffff");
         if (interactionEnabled) {
-          screenHits.set(
-            card.work.slug,
-            getCardScreenHit(
-              camera,
-              card.group,
-              card.liveHit,
-              card.githubHit,
-              THREE.MathUtils.lerp(frame.frontness, 1 - index * 0.01, layoutProgress),
-            ),
-          );
+          screenHits.set(card.work.slug, buildScreenHit(camera, card.group, card.liveHit, card.githubHit, THREE.MathUtils.lerp(frame.frontness, 1, layoutProgress)));
         }
-      });
+      }
     },
   };
 }
