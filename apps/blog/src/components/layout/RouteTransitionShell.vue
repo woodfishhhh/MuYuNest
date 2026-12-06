@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, provide, reactive, resolveComponent, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, reactive, watch } from "vue";
+import { RouterView, useRoute, useRouter } from "vue-router";
 import gsap from "gsap";
 
 import DocsLayout from "@/components/docs/DocsLayout.vue";
@@ -13,13 +13,7 @@ import { useSiteStore, type SiteMode } from "@/stores/site";
 import { resolveSiteModeFromRoute } from "@/utils/site-mode";
 
 declare const __BLOG_WEB_OUTLET__: string | undefined;
-const outletTag = typeof __BLOG_WEB_OUTLET__ === "string" ? __BLOG_WEB_OUTLET__ : "NuxtPage";
-const PageOutlet = defineComponent({
-  name: "PageOutlet",
-  render() {
-    return h(resolveComponent(outletTag) as ReturnType<typeof defineComponent>, null, this.$slots);
-  },
-});
+const useRouterView = typeof __BLOG_WEB_OUTLET__ === "string" && __BLOG_WEB_OUTLET__ === "RouterView";
 
 const ThreeSceneCanvas = defineAsyncComponent(() => import("@/components/scene/ThreeSceneCanvas.vue"));
 const HomeView = defineAsyncComponent(() => import("@/views/HomeView.vue"));
@@ -114,13 +108,19 @@ onBeforeUnmount(() => {
         :ready="docsPage.ready"
         @scroll="docsPage.onScroll?.($event)"
       >
-        <PageOutlet v-slot="{ Component, route: routeView }">
+        <RouterView v-if="useRouterView" v-slot="{ Component, route: routeView }">
           <component :is="Component" :key="routeView.path" data-route-view />
-        </PageOutlet>
+        </RouterView>
+        <NuxtPage v-else v-slot="{ Component, route: routeView }">
+          <component :is="Component" :key="routeView.path" data-route-view />
+        </NuxtPage>
       </DocsLayout>
-      <PageOutlet v-else v-slot="{ Component, route: routeView }">
+      <RouterView v-else-if="useRouterView" v-slot="{ Component, route: routeView }">
         <component v-if="!isHomeRoute" :is="Component" :key="routeView.path" data-route-view />
-      </PageOutlet>
+      </RouterView>
+      <NuxtPage v-else v-slot="{ Component, route: routeView }">
+        <component v-if="!isHomeRoute" :is="Component" :key="routeView.path" data-route-view />
+      </NuxtPage>
     </div>
   </div>
 </template>

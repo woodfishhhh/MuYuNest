@@ -12,6 +12,7 @@ Personal blog + image-bed infrastructure. The public-facing **blog** app (`apps/
 woodfish-nest/
 ├── apps/
 │   ├── blog/            # Main blog SPA — Nuxt 5 nightly + Vite 8 + Three.js
+│   ├── blog-web/        # Parallel Vite SPA sharing apps/blog/src via vite/shared-source.ts
 │   ├── image-bed-api/   # Hono + SQLite REST API for image uploads
 │   └── image-bed-web/   # Vue 3 + Vite 7 admin panel for image-bed
 ├── packages/
@@ -70,7 +71,8 @@ pnpm add <pkg> -F @woodfish-nest/blog           # add a dep to a specific worksp
 - **SPA only** (`ssr: false` in nuxt.config.ts) — Three.js and all browser APIs run without ClientOnly wrappers.
 - **No Tailwind config file** — Tailwind v4 is config-less; all tokens live in CSS `@layer` / `@theme` blocks inside `src/assets/main.css`.
 - **`@pinia/nuxt` is NOT used** — Pinia is wired up via `src/plugins/pinia.ts` and auto-imports configured in `nuxt.config.ts`.
-- **Content is pre-generated** — Run `pnpm generate:content` before `pnpm build` to produce `src/generated/*.json`.
+- **Content is pre-generated** — Run `pnpm generate:content` before `pnpm build` to produce `src/generated/*.json`. Article Markdown/Shiki/MathJax renders are cached by SHA-256 content hash under `node_modules/.cache/woodfish-content/` (pass `--no-cache` to force a cold render).
+- **Shared `blog` / `blog-web` source** — `apps/blog-web` overlays its thin Vite entry/router adapters on top of `apps/blog/src` via `apps/blog-web/vite/shared-source.ts`. Keep `<NuxtPage>` literally in `RouteTransitionShell.vue`'s template (gated against `__BLOG_WEB_OUTLET__`) so Nuxt 5's template auto-import resolves it in production builds.
 - **Node version** — Use Node 22 (LTS). The codebase targets `"es2020"` for Vite builds.
 
 ## Branch / Worktree Convention
