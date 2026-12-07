@@ -128,6 +128,7 @@ interface CardScreenHit extends WorksOrbitCardScreenBounds {
   actions: Record<WorksOrbitCardAction, WorksOrbitCardScreenBounds>;
   corners: NonNullable<WorksOrbitCardScreenBounds["corners"]>;
   frontness: number;
+  renderOrder: number;
   githubHit: WorksOrbitCardHit;
   liveHit: WorksOrbitCardHit;
 }
@@ -362,16 +363,15 @@ export function resolveWorksCaseGridLayout(
   count: number,
   viewport: { height: number; width: number },
 ): WorksCaseGridLayout {
-  const safeCount = Math.max(1, Math.floor(count));
-  const availW = Math.max(viewport.width - ORBIT_SAFE_AREA.side * 2, 1);
-  const availH = Math.max(
-    viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom - CASE_Y_OFFSET_PX * 2,
-    1,
-  );
+  const safeCount = Number.isFinite(count) ? Math.max(1, Math.floor(count)) : 1;
+  const safeWidth = Number.isFinite(viewport.width) ? Math.max(viewport.width, 1) : 1;
+  const safeHeight = Number.isFinite(viewport.height) ? Math.max(viewport.height, 1) : 1;
+  const safeCorridorH = Math.max(safeHeight - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom, 0);
+  const availW = Math.max(safeWidth - ORBIT_SAFE_AREA.side * 2, 1);
+  const availH = Math.max(safeCorridorH - CASE_Y_OFFSET_PX * 2, Math.min(safeCorridorH, 1), 1);
   const availAspect = availW / availH;
   const maxCols = Math.min(
     safeCount,
-    5,
     Math.max(1, Math.floor((availW + CASE_GAP_PX) / (248 + CASE_GAP_PX))),
   );
   let best:
@@ -386,19 +386,19 @@ export function resolveWorksCaseGridLayout(
     const cardWidth = WORKS_CARD_PRESET.width * scale;
     const cardHeight = WORKS_CARD_PRESET.height * scale;
     const gap = CASE_GAP_PX * scale;
+    const gridHeight = rows * cardHeight + (rows - 1) * gap;
+    const halfSlack = Math.max(0, (safeCorridorH - gridHeight) * 0.5);
+    const yOffset = Math.min(CASE_Y_OFFSET_PX * scale, halfSlack);
     const candidate = {
       aspectError: Math.abs(Math.log(natW / natH / availAspect)),
       cardHeight,
       cardWidth,
-      centerY:
-        ORBIT_SAFE_AREA.top +
-        (viewport.height - ORBIT_SAFE_AREA.top - ORBIT_SAFE_AREA.bottom) * 0.5 +
-        CASE_Y_OFFSET_PX * scale,
+      centerY: ORBIT_SAFE_AREA.top + safeCorridorH * 0.5 + yOffset,
       columns,
       count: safeCount,
       emptySlots: columns * rows - safeCount,
       gap,
-      gridHeight: rows * cardHeight + (rows - 1) * gap,
+      gridHeight,
       rows,
       scale,
     };
@@ -417,7 +417,7 @@ export function resolveWorksCaseGridLayout(
 }
 
 function getCaseSlotFromLayout(index: number, layout: WorksCaseGridLayout): WorksCaseGridSlot {
-  const safeIdx = clamp(Math.floor(index), 0, layout.count - 1);
+  const safeIdx = Number.isFinite(index) ? clamp(Math.floor(index), 0, layout.count - 1) : 0;
   const row = Math.floor(safeIdx / layout.columns);
   const col = safeIdx % layout.columns;
   const inRow = Math.min(layout.columns, Math.max(layout.count - row * layout.columns, 1));
@@ -439,8 +439,9 @@ export function getWorksCaseGridSlot(
   count: number,
   viewport: { height: number; width: number },
 ) {
+  const safeWidth = Number.isFinite(viewport.width) ? Math.max(viewport.width, 1) : 1;
   const slot = getCaseSlotFromLayout(index, resolveWorksCaseGridLayout(count, viewport));
-  slot.x += viewport.width * 0.5;
+  slot.x += safeWidth * 0.5;
   return slot;
 }
 
@@ -514,6 +515,7 @@ function buildScreenHit(
   liveHit: WorksOrbitCardHit,
   githubHit: WorksOrbitCardHit,
   frontness: number,
+  renderOrder: number,
 ): CardScreenHit {
   cardGroup.updateWorldMatrix(true, false);
   const cardBounds = projectBounds(camera, cardGroup, WORKS_CARD_LOCAL_RECT);
@@ -525,6 +527,7 @@ function buildScreenHit(
       github: projectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.github),
     },
     frontness,
+    renderOrder,
     githubHit,
     liveHit,
   };
@@ -632,6 +635,44 @@ function roundedRect(
   ctx.closePath();
 }
 
+export function wrapWorksDescriptionLines(
+  text: string,
+  maxWidth: number,
+  measureWidth: (s: string) => number,
+  maxLines = 2,
+): { lines: string[]; truncated: boolean } {
+  const safeMaxLines = Math.max(1, Math.floor(maxLines));
+  const chars = Array.from(text);
+  const lines: string[] = [];
+  let cur = "";
+  let truncated = false;
+
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!;
+    const next = cur + ch;
+    if (measureWidth(next) <= maxWidth || !cur) {
+      cur = next;
+      continue;
+    }
+    if (lines.length + 1 >= safeMaxLines) {
+      truncated = true;
+      break;
+    }
+    lines.push(cur);
+    cur = ch;
+  }
+  if (cur && lines.length < safeMaxLines) lines.push(cur);
+
+  if (truncated && lines.length > 0) {
+    let last = lines[lines.length - 1]!;
+    while (last.length > 1 && measureWidth(`${last}…`) > maxWidth) {
+      last = last.slice(0, -1);
+    }
+    lines[lines.length - 1] = `${last}…`;
+  }
+  return { lines, truncated };
+}
+
 function drawTextLine(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -720,30 +761,8 @@ function drawCardTexture(
 
   ctx.fillStyle = palette.muted;
   ctx.font = '400 24px "Avenir Next", "Segoe UI", sans-serif';
-  const lines: string[] = [];
-  let cur = "";
-  for (const ch of Array.from(p.description)) {
-    const next = cur + ch;
-    if (ctx.measureText(next).width <= 456 || !cur) {
-      cur = next;
-      continue;
-    }
-    lines.push(cur);
-    cur = ch;
-    if (lines.length >= 2) break;
-  }
-  if (lines.length < 2 && cur) lines.push(cur);
-  lines
-    .slice(0, 2)
-    .forEach((line, i) =>
-      drawTextLine(
-        ctx,
-        `${line}${i === 1 && lines.length >= 2 ? "…" : ""}`,
-        184,
-        188 + i * 28,
-        456,
-      ),
-    );
+  const wrapped = wrapWorksDescriptionLines(p.description, 456, (s) => ctx.measureText(s).width, 2);
+  wrapped.lines.forEach((line, i) => ctx.fillText(line, 184, 188 + i * 28));
 
   ctx.font = '500 25px "Avenir Next", "Segoe UI", sans-serif';
   ctx.fillText(p.actionLabels.website, 64, 344);
@@ -966,7 +985,14 @@ export function createWorksOrbitCards({
   function findTopScreenHit(p: THREE.Vector2) {
     let top: CardScreenHit | undefined;
     for (const hit of screenHits.values()) {
-      if (containsPoint(hit, p) && (!top || hit.frontness > top.frontness)) top = hit;
+      if (!containsPoint(hit, p)) continue;
+      if (
+        !top ||
+        hit.renderOrder > top.renderOrder ||
+        (hit.renderOrder === top.renderOrder && hit.frontness > top.frontness)
+      ) {
+        top = hit;
+      }
     }
     return top;
   }
@@ -1167,17 +1193,22 @@ export function createWorksOrbitCards({
 
       for (let index = 0; index < cards.length; index++) {
         const card = cards[index]!;
-        const frame = createWorksOrbitCardFrame({
-          center,
-          count: cards.length,
-          elapsed,
-          index,
-          phaseOffset: phaseOffsets.get(card.work.slug) ?? 0,
-          radiusX: radii.radiusX,
-          radiusY: radii.radiusY,
-          radiusZ: radii.radiusZ,
-          reducedMotion,
-        });
+        const frame =
+          needsOrbit || interaction?.slug === card.work.slug
+            ? createWorksOrbitCardFrame({
+                center,
+                count: cards.length,
+                elapsed,
+                index,
+                phaseOffset: phaseOffsets.get(card.work.slug) ?? 0,
+                radiusX: radii.radiusX,
+                radiusY: radii.radiusY,
+                radiusZ: radii.radiusZ,
+                reducedMotion,
+              })
+            : null;
+        const frameFrontness = frame?.frontness ?? 1;
+        const frameScale = frame?.scale ?? 1;
         const hovered = hoveredSlug === card.work.slug;
         const activeDrag = interaction?.slug === card.work.slug ? interaction : null;
         const hoverTarget = hovered || activeDrag ? 1 : 0;
@@ -1217,7 +1248,7 @@ export function createWorksOrbitCards({
           dragTargetPos.copy(pWorld).add(activeDrag.grabOffset);
           const targetScale = getDragScale(
             camera,
-            frame.scale,
+            frameScale,
             getWorksCenterMagnetStrength(activeDrag.pointerNdc, reducedMotion),
           );
           activeDrag.pickupElapsed += delta;
@@ -1249,7 +1280,7 @@ export function createWorksOrbitCards({
           if (interactionEnabled)
             screenHits.set(
               card.work.slug,
-              buildScreenHit(camera, card.group, activeDrag.hit, card.githubHit, 1),
+              buildScreenHit(camera, card.group, activeDrag.hit, card.githubHit, 2, order),
             );
           continue;
         }
@@ -1267,8 +1298,8 @@ export function createWorksOrbitCards({
           ? 1
           : THREE.MathUtils.lerp(card.hoverScale, hoverScaleTarget, lerpAlpha(delta, 8));
 
-        let orbitScale = frame.scale * card.hoverScale * viewScale;
-        if (needsOrbit) {
+        let orbitScale = frameScale * card.hoverScale * viewScale;
+        if (needsOrbit && frame) {
           orbitPos.set(frame.position.x, frame.position.y, frame.position.z);
           constrainOrbitToViewport(camera, orbitPos, orbitScale, rotZ, viewport);
         }
@@ -1291,7 +1322,7 @@ export function createWorksOrbitCards({
               ? caseScale
               : THREE.MathUtils.lerp(orbitScale, caseScale, layoutProgress);
         const cardOrder = Math.round(
-          THREE.MathUtils.lerp(Math.round(90 + frame.frontness * 50), 100 + index, layoutProgress),
+          THREE.MathUtils.lerp(Math.round(90 + frameFrontness * 50), 100 + index, layoutProgress),
         );
         let finalOrder = cardOrder;
 
@@ -1320,7 +1351,8 @@ export function createWorksOrbitCards({
               card.group,
               card.liveHit,
               card.githubHit,
-              THREE.MathUtils.lerp(frame.frontness, 1, layoutProgress),
+              THREE.MathUtils.lerp(frameFrontness, 1, layoutProgress),
+              finalOrder,
             ),
           );
         }

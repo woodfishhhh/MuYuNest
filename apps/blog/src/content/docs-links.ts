@@ -3,8 +3,8 @@ import { getBaseUrl } from "@/utils/base-url";
 
 /** Resolve authored course links using the current series before global aliases. */
 export function normalizeDocsLinks(html: string, currentSlug: string, topics: DocsTopic[]) {
-  // Fast-path: skip full DOMParser + innerHTML serialization when no candidate links exist.
-  if (!html.includes(".md") && !html.includes("blog.woodfish.site/posts/")) return html;
+  // Fast-path: sound over-approximation matching the slow-path anchor rewrites.
+  if (!/\.md|blog\.woodfish\.site\/posts\//i.test(html)) return html;
 
   const doc = new DOMParser().parseFromString(html, "text/html");
   const local = findDocsPlacement(topics, currentSlug)?.group.posts ?? [];

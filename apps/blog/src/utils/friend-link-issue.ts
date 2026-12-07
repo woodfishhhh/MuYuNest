@@ -16,33 +16,34 @@ export interface FriendLinkValidationResult {
 }
 
 export function validateFriendLinkInput(input: FriendLinkIssueInput): FriendLinkValidationResult {
+  const normalized = normalizeInput(input);
   const invalidFields: (keyof FriendLinkIssueInput)[] = [];
 
-  if (!input.siteName.trim()) {
+  if (!normalized.siteName) {
     invalidFields.push("siteName");
   }
 
-  if (!isSafeUrl(input.siteUrl)) {
+  if (!isSafeUrl(normalized.siteUrl)) {
     invalidFields.push("siteUrl");
   }
 
-  if (!isSafeUrl(input.friendPageUrl)) {
+  if (!isSafeUrl(normalized.friendPageUrl)) {
     invalidFields.push("friendPageUrl");
   }
 
-  if (input.avatarUrl && !isSafeUrl(input.avatarUrl)) {
+  if (normalized.avatarUrl && !isSafeUrl(normalized.avatarUrl)) {
     invalidFields.push("avatarUrl");
   }
 
-  if (!input.description.trim()) {
+  if (!normalized.description) {
     invalidFields.push("description");
   }
 
-  if (!input.contact.trim()) {
+  if (!normalized.contact) {
     invalidFields.push("contact");
   }
 
-  if (!input.reciprocalLinkConfirmed) {
+  if (!normalized.reciprocalLinkConfirmed) {
     invalidFields.push("reciprocalLinkConfirmed");
   }
 

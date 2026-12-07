@@ -5,13 +5,8 @@ function normalizeBasePath(value: string | undefined) {
     return "/";
   }
 
-  const trimmed = value.trim();
-  if (!trimmed || trimmed === "/") {
-    return "/";
-  }
-
-  const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return withLeadingSlash.endsWith("/") ? withLeadingSlash : `${withLeadingSlash}/`;
+  const trimmed = value.trim().replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}/` : "/";
 }
 
 function isHttpLikeUrl(value: string) {

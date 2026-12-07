@@ -106,30 +106,56 @@ export function sanitizeSlug(raw: string): string {
  * - 只允许 http/https 链接（友链表单用）
  * - 禁止内网 IP（防 SSRF，如 http://192.168.x.x）
  */
+function isPrivateIpv4(host: string): boolean {
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p))) return false;
+  const [a, b, c, d] = parts.map(Number) as [number, number, number, number];
+  if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+function isPrivateHost(rawHostname: string): boolean {
+  const host = rawHostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return true;
+  if (isPrivateIpv4(host)) return true;
+  if (host === "::" || host === "::1" || /^0*(?::0*){1,7}$/.test(host) || /^0*(?::0*){1,6}:1$/.test(host)) {
+    return true;
+  }
+  if (host.startsWith("fc") || host.startsWith("fd") || /^fe[89ab]/.test(host)) return true;
+  const v4MappedHex = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (v4MappedHex) {
+    const hi = Number.parseInt(v4MappedHex[1]!, 16);
+    const lo = Number.parseInt(v4MappedHex[2]!, 16);
+    return isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  const v4MappedDotted = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4MappedDotted) return isPrivateIpv4(v4MappedDotted[1]!);
+  return false;
+}
+
 export function isSafeUrl(url: string): boolean {
-  if (!url) {
+  const trimmed = url.trim();
+  if (!trimmed) {
     return false;
   }
 
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(trimmed);
 
     // 只允许 http 和 https
     if (!["http:", "https:"].includes(parsed.protocol)) {
       return false;
     }
 
-    // 禁止内网 IP（简化的检查）
-    const hostname = parsed.hostname;
-    if (
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      hostname === "::1" ||
-      hostname.startsWith("192.168.") ||
-      hostname.startsWith("10.") ||
-      hostname.startsWith("172.16.") ||
-      hostname === "0.0.0.0"
-    ) {
+    if (isPrivateHost(parsed.hostname)) {
       return false;
     }
 

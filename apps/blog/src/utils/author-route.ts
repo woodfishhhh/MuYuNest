@@ -49,7 +49,9 @@ export function isAuthorRoutePath(path: string | undefined) {
 }
 
 export function getAuthorRoutePath(page: number, currentPath = "/author") {
-  const safePage = Math.max(1, Math.min(AUTHOR_SCREEN_COUNT, Math.trunc(page)));
+  const safePage = Number.isFinite(page)
+    ? Math.max(1, Math.min(AUTHOR_SCREEN_COUNT, Math.trunc(page)))
+    : 1;
   const pathname = normalizePathname(currentPath);
 
   return /^\/\d+$/.test(pathname) ? `/${safePage}` : `/author/${safePage}`;
