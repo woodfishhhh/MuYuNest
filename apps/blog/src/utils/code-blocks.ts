@@ -23,15 +23,18 @@ export function enhanceCodeBlocks(root: HTMLElement) {
         await navigator.clipboard.writeText(code.textContent ?? "");
         if (disposed) return;
         button.textContent = "已复制";
+        button.classList.add("is-copied");
         status.textContent = "代码已复制";
       } catch {
         if (disposed) return;
         button.textContent = "复制失败";
+        button.classList.remove("is-copied");
         status.textContent = "无法访问剪贴板，请手动选择代码复制";
       }
       clearTimeout(timer);
       timer = setTimeout(() => {
         button.textContent = "复制代码";
+        button.classList.remove("is-copied");
         status.textContent = "";
       }, 2400);
     };

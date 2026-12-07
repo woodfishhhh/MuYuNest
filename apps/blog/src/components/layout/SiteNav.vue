@@ -157,6 +157,15 @@ onBeforeUnmount(() => {
           />
         </RouterLink>
       </div>
+      <button
+        type="button"
+        data-testid="nav-command-trigger"
+        aria-label="打开全局搜索命令面板 (Ctrl+K)"
+        class="site-nav__cmd"
+        @click="siteStore.setCommandPaletteOpen(true)"
+      >
+        <span>⌘K</span>
+      </button>
       <ThemeToggle
         data-nav-theme-toggle="desktop"
         :theme="theme"
@@ -252,6 +261,29 @@ onBeforeUnmount(() => {
   height: 1.75rem;
   width: 3.15rem;
   pointer-events: none;
+}
+
+.site-nav__cmd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.9rem;
+  padding: 0 0.62rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--stage-hint);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.site-nav__cmd:hover {
+  border-color: var(--accent);
+  color: var(--stage-fg);
 }
 
 @media (max-width: 959px) {

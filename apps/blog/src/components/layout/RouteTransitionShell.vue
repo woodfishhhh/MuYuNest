@@ -28,6 +28,9 @@ const ThreeSceneCanvas = defineAsyncComponent(
   () => import("@/components/scene/ThreeSceneCanvas.vue"),
 );
 const HomeView = defineAsyncComponent(() => import("@/views/HomeView.vue"));
+const CommandPalette = defineAsyncComponent(
+  () => import("@/components/layout/CommandPalette.vue"),
+);
 
 interface Snapshot {
   routeName: string | null;
@@ -117,7 +120,15 @@ let previousSnapshot: Snapshot = {
   activePostSlug: siteStore.activePostSlug,
 };
 
+function handleGlobalShortcut(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    siteStore.setCommandPaletteOpen(!siteStore.commandPaletteOpen);
+  }
+}
+
 onMounted(() => {
+  window.addEventListener("keydown", handleGlobalShortcut);
   previousSnapshot = {
     routeName: routeNameStr.value || null,
     siteMode: siteStore.mode,
@@ -146,6 +157,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleGlobalShortcut);
   removeDepartureGuard?.();
   finishDeparture?.();
 });
@@ -154,6 +166,7 @@ onBeforeUnmount(() => {
 <template>
   <div data-route-shell class="route-transition-shell">
     <SiteNav v-if="isSceneRoute" :active-page="activeNavPage" :documentation="isDocsRoute" />
+    <CommandPalette v-if="siteStore.commandPaletteOpen" />
     <div data-transition-scrim class="route-transition-scrim" />
     <div data-transition-blade class="route-transition-blade" />
     <div v-if="isSceneRoute" class="fixed inset-0 z-[1] h-full w-full" data-scene-layer>

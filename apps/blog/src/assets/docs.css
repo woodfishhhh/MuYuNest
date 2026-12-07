@@ -1006,7 +1006,8 @@
   padding: 3px 8px;
   border-radius: 5px;
 }
-.docs-code-toolbar button:hover {
+.docs-code-toolbar button:hover,
+.docs-code-toolbar button.is-copied {
   background: var(--docs-soft);
   color: var(--docs-accent);
 }
