@@ -1,8 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import { getWorkProjects } from "@/content/works";
+import { getWorkDetail, getWorkProjects } from "@/content/works";
 
 describe("works content", () => {
+  it("includes FileTomb (formerly Obituary) with accurate metadata", () => {
+    expect(getWorkProjects()).toContainEqual({
+      slug: "filetomb",
+      name: "FileTomb（文件墓碑）",
+      description:
+        "面向普通用户与 AI Coding Agent 的安全回收站与文件保质期守卫，让误删可恢复、临时文件自动到期清理。",
+      kind: "Tool",
+      avatarUrl: "/site-icons/filetomb.svg",
+      liveUrl: "https://filetomb.woodfish.site/",
+      githubUrl: "https://github.com/woodfishhhh/obituary",
+    });
+    expect(getWorkDetail("filetomb")?.keywords).toContain("obituary");
+    expect(getWorkProjects().find((w) => w.slug === "blog")?.githubUrl).toBe(
+      "https://github.com/woodfishhhh/MuYuNest",
+    );
+    expect(getWorkProjects().some((w) => w.slug === "woodfish-theme")).toBe(true);
+  });
+
   it("includes the MuYu image bed project", () => {
     expect(getWorkProjects()).toContainEqual({
       slug: "image-bed",

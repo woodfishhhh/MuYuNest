@@ -1,8 +1,42 @@
 import { describe, expect, it } from "vitest";
 
-import { getWorkProjects } from "../../src/content/works";
+import { getWorkDetail, getWorkProjects } from "../../src/content/works";
 
 describe("works content", () => {
+  it("includes FileTomb (formerly Obituary) with accurate metadata", () => {
+    expect(getWorkProjects()).toContainEqual({
+      slug: "filetomb",
+      name: "FileTomb（文件墓碑）",
+      description:
+        "面向普通用户与 AI Coding Agent 的安全回收站与文件保质期守卫，让误删可恢复、临时文件自动到期清理。",
+      kind: "Tool",
+      avatarUrl: "/site-icons/filetomb.svg",
+      liveUrl: "https://filetomb.woodfish.site/",
+      githubUrl: "https://github.com/woodfishhhh/obituary",
+    });
+
+    const detail = getWorkDetail("filetomb");
+    expect(detail?.subtitle).toContain("Obituary");
+    expect(detail?.keywords).toContain("obituary");
+    expect(detail?.highlights.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("points WoodFishNest to MuYuNest and includes Woodfish-Theme", () => {
+    const blog = getWorkProjects().find((item) => item.slug === "blog");
+    expect(blog?.githubUrl).toBe("https://github.com/woodfishhhh/MuYuNest");
+
+    expect(getWorkProjects()).toContainEqual({
+      slug: "woodfish-theme",
+      name: "Woodfish-Theme",
+      description:
+        "面向阅读与写作节奏打造的开源博客与排版主题，注重昼夜对比、克制留白与代码公式呈现。",
+      kind: "Theme",
+      avatarUrl: "/site-icons/woodfish-theme.svg",
+      liveUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
+      githubUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
+    });
+  });
+
   it("includes the MuYu image bed project", () => {
     expect(getWorkProjects()).toContainEqual({
       slug: "image-bed",

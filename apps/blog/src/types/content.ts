@@ -79,3 +79,10 @@ export interface WorkProjectData {
   liveUrl: string;
   githubUrl: string;
 }
+
+export interface WorkProjectDetail {
+  subtitle: string;
+  keywords: readonly string[];
+  highlights: readonly string[];
+  stack: readonly string[];
+}

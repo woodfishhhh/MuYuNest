@@ -1,7 +1,17 @@
-import type { WorkProjectData } from "@/types/content";
+import type { WorkProjectData, WorkProjectDetail } from "@/types/content";
 import { normalizeContentPayload } from "./content-url-normalizer";
 
 const workProjects: WorkProjectData[] = [
+  {
+    slug: "filetomb",
+    name: "FileTomb（文件墓碑）",
+    description:
+      "面向普通用户与 AI Coding Agent 的安全回收站与文件保质期守卫，让误删可恢复、临时文件自动到期清理。",
+    kind: "Tool",
+    avatarUrl: "/site-icons/filetomb.svg",
+    liveUrl: "https://filetomb.woodfish.site/",
+    githubUrl: "https://github.com/woodfishhhh/obituary",
+  },
   {
     slug: "blog",
     name: "WoodFishNest",
@@ -9,7 +19,16 @@ const workProjects: WorkProjectData[] = [
     kind: "Blog",
     avatarUrl: "/favicon.png",
     liveUrl: "https://blog.woodfish.site/",
-    githubUrl: "https://github.com/woodfishhhh/VueThreeBlog",
+    githubUrl: "https://github.com/woodfishhhh/MuYuNest",
+  },
+  {
+    slug: "woodfish-theme",
+    name: "Woodfish-Theme",
+    description: "面向阅读与写作节奏打造的开源博客与排版主题，注重昼夜对比、克制留白与代码公式呈现。",
+    kind: "Theme",
+    avatarUrl: "/site-icons/woodfish-theme.svg",
+    liveUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
+    githubUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
   },
   {
     slug: "weather",
@@ -41,7 +60,8 @@ const workProjects: WorkProjectData[] = [
   {
     slug: "jufe-offer",
     name: "江财OFFER",
-    description: "由江西财经大学学生共同维护的资源导航，汇总实习校招、编程学习、竞赛活动与校内常用入口。",
+    description:
+      "由江西财经大学学生共同维护的资源导航，汇总实习校招、编程学习、竞赛活动与校内常用入口。",
     kind: "Community",
     avatarUrl: "/site-icons/jufe-offer.webp",
     liveUrl: "https://jufe.woodfish.site/",
@@ -49,8 +69,97 @@ const workProjects: WorkProjectData[] = [
   },
 ];
 
+const workDetails: Record<string, WorkProjectDetail> = {
+  filetomb: {
+    subtitle: "formerly Obituary · obit / obitd",
+    keywords: [
+      "filetomb",
+      "obituary",
+      "obit",
+      "obitd",
+      "文件墓碑",
+      "回收站",
+      "保质期",
+      "误删恢复",
+      "agent",
+      "windows",
+    ],
+    highlights: [
+      "可逆删除与安全回收站：保留原路径与归档记录，误删文件或目录随时恢复",
+      "文件保质期守卫：为调试脚本、日志与临时文件设定寿命，到期自动清理",
+      "CLI 与桌面双栖能力：同时提供 obit / obitd 命令行与 Windows 桌面托盘及安装器",
+      "服务普通用户与 AI Coding Agent：兼顾日常个人电脑防护与自动化工作区治理",
+    ],
+    stack: ["CLI (obit / obitd)", "Windows Tray", "Installer", "Safe Recycle"],
+  },
+  blog: {
+    subtitle: "Immersive 3D Blog & Knowledge Base",
+    keywords: ["woodfishnest", "muyunest", "blog", "three.js", "nuxt", "vue", "超立方体", "莫比乌斯带", "博客"],
+    highlights: [
+      "单页 3D 场景视角：超立方体与莫比乌斯带随昼夜主题无缝切换",
+      "液态玻璃作品轨道：Orbit 与 Case 双模式平滑变形，支持拖拽交互",
+      "构建期静态知识库：Shiki 高亮、MathJax 公式与亚毫秒本地检索",
+    ],
+    stack: ["Nuxt 5", "Vue 3.5", "Three.js", "Tailwind v4", "GSAP"],
+  },
+  "woodfish-theme": {
+    subtitle: "Minimalist Editorial & Reading Theme",
+    keywords: ["woodfish-theme", "theme", "主题", "排版", "夜间模式", "阅读"],
+    highlights: [
+      "围绕长文技术笔记优化的字号层次、行高节奏与代码块可读性",
+      "完整的昼夜双色语义变量体系，减少长时间阅读的视觉疲劳",
+      "开源维护，可直接通过 GitHub 仓库查看源码、配色变量与定制说明",
+    ],
+    stack: ["CSS Tokens", "Typography", "Light / Dark", "Open Source"],
+  },
+  weather: {
+    subtitle: "Minimalist Weather Workbench",
+    keywords: ["weather", "weatherdemo", "天气", "工作台", "极简"],
+    highlights: [
+      "高对比黑白留白排版，将多维气象数据压缩进清晰阅读节奏",
+      "轻量克制动效与响应式面板，适配桌面与移动端速查",
+      "支持城市切换、趋势观察与低干扰信息层次",
+    ],
+    stack: ["Vue 3", "TypeScript", "Motion Design", "Weather API"],
+  },
+  pretext: {
+    subtitle: "Spatial Typography & Cube Lab",
+    keywords: ["pretext", "cube", "3d", "交互实验", "空间几何"],
+    highlights: [
+      "探索立体几何与文字排版的空间叙事结合",
+      "可触摸拖拽的 3D 立方体交互实验场",
+      "高帧率渲染与极简视觉语言",
+    ],
+    stack: ["Three.js", "WebGL", "Typography", "Interactive Lab"],
+  },
+  "image-bed": {
+    subtitle: "Self-Hosted Media CDN & Upload Pipeline",
+    keywords: ["image-bed", "图库", "图床", "木鱼图库", "typora", "cdn", "muyunest"],
+    highlights: [
+      "自托管 Hono + SQLite 媒体服务，稳定支撑博客全站图片分发",
+      "配套可视化管理后台，一键浏览、筛选与外链管理",
+      "提供 Typora 自定义上传 CLI，写作粘贴图片即自动入库",
+    ],
+    stack: ["Hono", "SQLite", "Vue 3", "Docker", "Upload CLI"],
+  },
+  "jufe-offer": {
+    subtitle: "JUFE Student Resource Directory",
+    keywords: ["jufe", "offer", "江财", "校招", "实习", "资源导航", "江西财经大学"],
+    highlights: [
+      "由江西财经大学学生共建共享的开源校园与求职导航",
+      "覆盖实习校招、编程学习路线、学科竞赛与校内高频入口",
+      "持续迭代维护，帮助同学更快定位优质信息与工具",
+    ],
+    stack: ["Community", "Open Source", "Static Web", "Career Guide"],
+  },
+};
+
 const projects = normalizeContentPayload(workProjects);
 
 export function getWorkProjects() {
   return projects;
+}
+
+export function getWorkDetail(slug: string): WorkProjectDetail | null {
+  return workDetails[slug] ?? null;
 }
