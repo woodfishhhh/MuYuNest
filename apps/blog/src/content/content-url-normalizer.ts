@@ -5,8 +5,12 @@ function normalizeBasePath(value: string | undefined) {
     return "/";
   }
 
-  const trimmed = value.trim().replace(/^\/+|\/+$/g, "");
-  return trimmed ? `/${trimmed}/` : "/";
+  const normalized = value
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+  return normalized ? `/${normalized}/` : "/";
 }
 
 function isHttpLikeUrl(value: string) {

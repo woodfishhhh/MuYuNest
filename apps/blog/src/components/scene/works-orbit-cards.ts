@@ -664,11 +664,13 @@ export function wrapWorksDescriptionLines(
   if (cur && lines.length < safeMaxLines) lines.push(cur);
 
   if (truncated && lines.length > 0) {
-    let last = lines[lines.length - 1]!;
-    while (last.length > 1 && measureWidth(`${last}…`) > maxWidth) {
-      last = last.slice(0, -1);
+    const lastChars = Array.from(lines[lines.length - 1]!);
+    while (lastChars.length > 1 && measureWidth(`${lastChars.join("")}…`) > maxWidth) {
+      lastChars.pop();
     }
-    lines[lines.length - 1] = `${last}…`;
+    const base = lastChars.join("");
+    const cleaned = base.replace(/[、，,。；;：:\s]+$/u, "");
+    lines[lines.length - 1] = `${cleaned || base}…`;
   }
   return { lines, truncated };
 }

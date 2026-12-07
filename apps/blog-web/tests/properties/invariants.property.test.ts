@@ -5,6 +5,7 @@ import {
   resolveWorksCaseGridLayout,
   wrapWorksDescriptionLines,
 } from "@/components/scene/works-orbit-cards";
+import { normalizeContentPayload } from "@/content/content-url-normalizer";
 import { getWorkDetail, getWorkProjects } from "@/content/works";
 import { getAuthorRoutePath, isAuthorRoutePath } from "@/utils/author-route";
 import { validateFriendLinkInput } from "@/utils/friend-link-issue";
@@ -44,10 +45,30 @@ describe("blog-web shared source property-based invariants", () => {
     expect(getWorkDetail("filetomb")?.keywords).toContain("obituary");
 
     forAll(
-      arb.oneOf("http://[::1]/", "http://172.24.0.1/", "http://169.254.169.254/", "http://localhost./"),
+      arb.oneOf(
+        "http://[::1]/",
+        "http://[::ffff:0:127.0.0.1]/",
+        "http://[::127.0.0.1]/",
+        "http://[64:ff9b::10.0.0.1]/",
+        "https://trusted.com@evil.com/",
+        "http://172.24.0.1/",
+        "http://169.254.169.254/",
+        "http://localhost./",
+      ),
       (url) => expect(isSafeUrl(url)).toBe(false),
-      { runs: 16 },
+      { runs: 24 },
     );
+
+    for (const safe of ["https://fdroid.org/", "https://fc2.com/", "https://feathersjs.com/"]) {
+      expect(isSafeUrl(safe)).toBe(true);
+    }
+
+    for (const base of ["\\/", "\\evil.com", "//", "///blog///"]) {
+      const normalized = normalizeContentPayload("/favicon.png", base);
+      expect(normalizeContentPayload(normalized, base)).toBe(normalized);
+      expect(normalized.startsWith("//")).toBe(false);
+      expect(normalized.includes("\\")).toBe(false);
+    }
 
     expect(
       validateFriendLinkInput({

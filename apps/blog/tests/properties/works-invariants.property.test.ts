@@ -82,7 +82,7 @@ describe("Works module property-based invariants", () => {
   });
 
   it("W3: Card description wrapping appends ellipsis iff characters were truncated (regression for false ellipsis bug)", () => {
-    const alphabet = "abcXYZ0123456789 文件墓碑安全回收站保质期守卫超立方体，。";
+    const alphabet = "abcXYZ0123456789 文件墓碑安全回收站保质期守卫超立方体、，。🚀✨";
     const input = arb.record({
       text: arb.string(alphabet, 0, 90),
       maxWidth: arb.integer(60, 480),
@@ -93,10 +93,13 @@ describe("Works module property-based invariants", () => {
       input,
       ({ text, maxWidth, maxLines }) => {
         const measure = (s: string) =>
-          Array.from(s).reduce((sum, ch) => sum + (/[\u4e00-\u9fff，。]/.test(ch) ? 24 : 13), 0);
+          Array.from(s).reduce((sum, ch) => sum + (/[\u4e00-\u9fff、，。🚀✨]/.test(ch) ? 24 : 13), 0);
         const { lines, truncated } = wrapWorksDescriptionLines(text, maxWidth, measure, maxLines);
 
         expect(lines.length).toBeLessThanOrEqual(maxLines);
+        for (const line of lines) {
+          expect(line.isWellFormed()).toBe(true);
+        }
         if (!truncated) {
           expect(lines.join("")).toBe(text);
           if (lines.length > 0 && !text.endsWith("…")) {
@@ -108,13 +111,22 @@ describe("Works module property-based invariants", () => {
         }
 
         for (const line of lines) {
-          if (Array.from(line).length > 1 && !(truncated && line.length <= 2)) {
+          if (Array.from(line).length > 1 && !(truncated && Array.from(line).length <= 2)) {
             expect(measure(line)).toBeLessThanOrEqual(maxWidth);
           }
         }
       },
       { runs: 200 },
     );
+
+    const punct = wrapWorksDescriptionLines(
+      "面向普通用户与 AI Coding Agent 的安全回收站与文件保质期守卫，让误删可恢复、临时文件自动到期清理。",
+      456,
+      (s) => Array.from(s).reduce((sum, ch) => sum + (/[\u4e00-\u9fff、，。]/.test(ch) ? 24 : 13), 0),
+      2,
+    );
+    expect(punct.truncated).toBe(true);
+    expect(punct.lines[1]).not.toMatch(/[、，,。]…$/);
   });
 
   it("W4: Orbit frames keep bounded depth/scale, depth-scale anti-monotonicity, and reduced-motion invariance", () => {

@@ -46,6 +46,14 @@ describe("Site-wide core property-based invariants", () => {
         "http://[::ffff:127.0.0.1]/",
         "http://[::ffff:10.0.0.1]/",
         "http://[::ffff:192.168.1.1]/",
+        "http://[::ffff:0:127.0.0.1]/",
+        "http://[::127.0.0.1]/",
+        "http://[::10.0.0.1]/",
+        "http://[64:ff9b::10.0.0.1]/",
+        "http://[64:ff9b::127.0.0.1]/",
+        "http://[64:ff9b:1::1]/",
+        "https://trusted.com@evil.com/",
+        "https://user:pass@example.com/",
         "http://localhost/",
         "http://localhost./",
         "https://sub.localhost/test",
@@ -57,17 +65,31 @@ describe("Site-wide core property-based invariants", () => {
 
     forAll(privateUrls, (url) => {
       expect(isSafeUrl(url)).toBe(false);
-    }, { runs: 200 });
+    }, { runs: 240 });
+
+    // Regression for P0-1: public hostnames starting with fc/fd/fe must NEVER be flagged as IPv6 ULA/link-local
+    for (const allowed of [
+      "https://fdroid.org/",
+      "https://fc2.com/",
+      "https://feathersjs.com/",
+      "https://feature.dev/",
+      "https://february.io/",
+      "https://fcc.gov/",
+      "https://[2001:4860:4860::8888]/",
+    ]) {
+      expect(isSafeUrl(allowed)).toBe(true);
+    }
 
     const publicUrls = arb.record({
       proto: arb.oneOf("http", "https"),
-      label: arb.string("abcdefghijklmnopqrstuvwxyz0123456789", 2, 12),
+      prefix: arb.oneOf("", "fc", "fd", "fe", "fe8", "fea"),
+      label: arb.string("abcdefghijklmnopqrstuvwxyz0123456789", 2, 10),
       tld: arb.oneOf("site", "com", "org", "dev", "io"),
       path: arb.string("abcdefghijklmnopqrstuvwxyz0123456789-/_", 0, 20),
     });
 
-    forAll(publicUrls, ({ proto, label, tld, path }) => {
-      expect(isSafeUrl(`${proto}://${label}.${tld}/${path}`)).toBe(true);
+    forAll(publicUrls, ({ proto, prefix, label, tld, path }) => {
+      expect(isSafeUrl(`${proto}://${prefix}${label}.${tld}/${path}`)).toBe(true);
     });
   });
 
@@ -128,8 +150,22 @@ describe("Site-wide core property-based invariants", () => {
     });
   });
 
-  it("S4: normalizeContentPayload is idempotent and never leaks protocol-relative // URLs", () => {
-    const baseArb = arb.oneOf("/", "", "//", "///", "/blog/", "blog", "///blog///", "/a/b/");
+  it("S4: normalizeContentPayload is idempotent and never leaks protocol-relative // or backslash URLs", () => {
+    const baseArb = arb.oneOf(
+      "/",
+      "",
+      "//",
+      "///",
+      "\\/",
+      "\\\\",
+      "\\evil.com",
+      "/a\\b/",
+      "\\blog\\/",
+      "/blog/",
+      "blog",
+      "///blog///",
+      "/a/b/",
+    );
     const pathArb = arb.map(
       arb.string("abcdefghijklmnopqrstuvwxyz0123456789-_.", 1, 16),
       (s) => `/${s}`,
@@ -140,6 +176,8 @@ describe("Site-wide core property-based invariants", () => {
       const twice = normalizeContentPayload(once, base);
       expect(twice).toBe(once);
       expect(once.startsWith("//")).toBe(false);
+      expect(once.startsWith("/\\")).toBe(false);
+      expect(once.includes("\\")).toBe(false);
     });
   });
 

@@ -67,8 +67,9 @@
   3. $\text{truncated} \implies |\text{lines}| = L$ 且末行以 `"…"` 结尾；
   4. 除单字符超宽边界外，每行均满足 $\mu(\text{line}) \le M$。
 - **真实反例与修复**：
-  - **反例 3**：原 `drawCardTexture` 在第 741 行写死 `${line}${i === 1 && lines.length >= 2 ? "…" : ""}`，导致任何**刚好占满 2 行、零字符截断**的作品描述都被错误追加省略号 `"…"`。
-  - **修复**：抽离纯函数 `wrapWorksDescriptionLines`，仅在已填满 `maxLines` 且仍有剩余字符时置 `truncated = true` 并回退末行字符使 `measureWidth(last + "…") <= maxWidth`。
+  - **反例 3a**：原 `drawCardTexture` 在第 741 行写死 `${line}${i === 1 && lines.length >= 2 ? "…" : ""}`，导致任何**刚好占满 2 行、零字符截断**的作品描述都被错误追加省略号 `"…"`。
+  - **反例 3b（R1 审计补充）**：按 UTF-16 `slice(0, -1)` 截断可能劈裂代理对（Emoji / 增补平面汉字），且可能留下紧贴省略号的尾部标点（如 `"让误删可恢复、…"`）。
+  - **修复**：抽离纯函数 `wrapWorksDescriptionLines`，使用 `Array.from` 按 Unicode 码点安全截断，并在追加 `"…"` 前剥离尾部顿号/逗号/句号/空白。
 - **证明**：循环按 Unicode 码点顺序扫描 $T$。若未触发 `lines.length + 1 >= maxLines` 的提前 `break`，则每个字符恰被并入 `cur` 或推入 `lines` 一次且最后剩余 `cur` 被推入，故 `concat(lines) = T` 且 `truncated = false`；若触发 `break`，此时当前字符 `ch` 未被放入，必有字符丢失，`truncated = true` 且 `lines.length === maxLines`，随后 while 循环在 `last.length > 1` 约束下保证加 `"…"` 后宽度不超过 $M$。 $\blacksquare$
 - **属性测试**：`W3`。
 
@@ -132,8 +133,10 @@
 - **涉及函数**：`isSafeUrl(url)`（`apps/blog/src/utils/input-validator.ts`）
 - **形式化陈述**：若 `url` 非 `http:`/`https:` 协议，或其规范化主机名（小写、剥离 IPv6 外层 `[...]` 与末尾 `.`）属于 `localhost` / `*.localhost` / RFC 1918（`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`）/ 回环（`127.0.0.0/8`, `::1`）/ 链路本地（`169.254.0.0/16`, `fe80::/10`）/ CGNAT（`100.64.0.0/10`）/ ULA（`fc00::/7`）/ 映射到私网的 IPv4-mapped IPv6（`::ffff:...`），则必返回 `false`。
 - **真实反例与修复**：
-  - **反例 S1**：WHATWG `new URL("http://[::1]/").hostname` 返回带方括号的 `"[::1]"`，原代码 `hostname === "::1"` **永不命中**，导致 `isSafeUrl("http://[::1]/")` 返回 `true`；同时 `172.17..31.x`、`127.0.0.2`、`169.254.169.254`（云元数据地址）与 `localhost.` 全部漏网。
-  - **修复**：新增 `isPrivateIpv4` 与 `isPrivateHost`，统一去除方括号与尾点后完整覆盖上述地址段与十六进制/点分十进制 `::ffff:` 映射。
+  - **反例 S1a**：WHATWG `new URL("http://[::1]/").hostname` 返回带方括号的 `"[::1]"`，原代码 `hostname === "::1"` **永不命中**，导致 `isSafeUrl("http://[::1]/")` 返回 `true`；同时 `172.17..31.x`、`127.0.0.2`、`169.254.169.254` 与 `localhost.` 全部漏网。
+  - **反例 S1b（R1 审计 P0-1）**：首版修复中 `host.startsWith("fc") || host.startsWith("fd") || /^fe[89ab]/.test(host)` 未先校验 `host.includes(":")`，导致公网域名 `https://fdroid.org/`、`https://fc2.com/`、`https://feathersjs.com/`、`https://feature.dev/`、`https://february.io/`、`https://fcc.gov/` 被误拒（严重假阳性）。
+  - **反例 S1c（R1 审计 P1-5）**：凭据混淆 URL（`https://trusted.com@evil.com/`）与 IPv6 过渡/映射私网段（`::127.0.0.1`、`::ffff:0:127.0.0.1`、`64:ff9b::10.0.0.1`、`64:ff9b:1::1`）未拦截。
+  - **修复**：`isSafeUrl` 显式拒绝 `parsed.username || parsed.password`；`isPrivateHost` 仅当 `host.includes(":")` 时进入 128-bit hextet 解析器 `parseIpv6Hextets`，精确按位段判定 `::`、`::1`、`fc00::/7`、`fe80::/10`、`fec0::/10`、`::/96`、`::ffff:0:0/96`、`::ffff:0:0:0/96`、`64:ff9b::/96` 与 `64:ff9b:1::/48`，对全部非冒号公网域名零假阳性。
 - **证明**：`URL` 解析失败返回 `false`；协议白名单仅允许 `http:`/`https:`；`isPrivateHost` 逐段判定上述全部私有/回环/保留集合的并集，任一命中即返回 `false`。 $\blacksquare$
 - **属性测试**：`S1`（200 组随机私网/IPv6/伪协议 + 120 组公网 URL）。
 
@@ -170,8 +173,9 @@
   1. **幂等性**：$N(N(p, b), b) = N(p, b)$；
   2. **安全性**：若 $p$ 为单斜杠根相对路径（$p = \text{"/"} + s,\; s[0] \ne \text{"/"}$），则 $N(p, b)$ 永不以 `"//"` 开头（绝不蜕变为协议相对外域 URL）。
 - **真实反例与修复**：
-  - **反例 S4**：当 `basePath = "//"` 时，原 `normalizeBasePath` 保留 `"//"`，导致 `normalizeContentPayload("/favicon.png", "//")` 返回 `"//favicon.png"`（浏览器解析为外域主机 `https://favicon.png`）。
-  - **修复**：`normalizeBasePath` 改为 `trimmed.replace(/^\/+|\/+$/g, "")`，剥离所有首尾冗余斜杠后再包裹单斜杠，彻底消除 `"//"` 泄露。
+  - **反例 S4a**：当 `basePath = "//"` 时，原 `normalizeBasePath` 保留 `"//"`，导致 `normalizeContentPayload("/favicon.png", "//")` 返回 `"//favicon.png"`（浏览器解析为外域主机 `https://favicon.png`）。
+  - **反例 S4b（R1 审计 P1-4）**：当 `basePath = "\\/"` 或 `"\\evil.com"` 时，反斜杠未被规范化，导致输出 `"/\\/favicon.png"` 或 `"/\\evil.com/favicon.png"`（WHATWG URL 解析器将 `/\` 视为协议相对 URL）。
+  - **修复**：`normalizeBasePath` 先将所有 `\` 归一化为 `/`，再折叠连续斜杠并剥离首尾斜杠，彻底消除 `"//"` 与 `"/\\"` 协议相对泄露。
 - **证明**：规范化后的 $B = \text{normalizeBasePath}(b)$ 要么为 `"/"`，要么形如 `"/seg/"`（首字符后非 `"/"`）。若 $B = \text{"/"}$，则 $N(p, b) = p$，显然幂等且不引入 `"//"`；否则 $N(p, b) = \text{"/seg"} + p$，首字符为单个 `"/"` 且满足 `hasBasePrefix(N(p, b), B) === true`，二次调用直接短路返回原值。 $\blacksquare$
 - **属性测试**：`S4`。
 
@@ -252,3 +256,7 @@
 | CE-8 | `author-route.ts` | `getAuthorRoutePath(NaN)` 输出非法路径 `"/author/NaN"` | `Number.isFinite` 保护并回退页码 `1` | `S3` |
 | CE-9 | `content-url-normalizer.ts` | `basePath = "//"` 导致根相对路径蜕变为协议相对外域 URL `"//..."` | 剥离首尾冗余斜杠后统一包裹单斜杠 | `S4` |
 | CE-10 | `docs-links.ts` | 快路径大小写敏感，漏掉 `https://BLOG.WOODFISH.SITE/posts/...` | 快路径改为 `/\.md\|blog\.woodfish\.site\/posts\//i` | `S5` |
+| CE-11 | `input-validator.ts` | `isPrivateHost` 对 `fc*`/`fd*`/`fe*` 公网域名（`fdroid.org`/`fc2.com`/`feathersjs.com`）严重假阳性 | 仅当 `host.includes(":")` 时调用 128-bit IPv6 解析器按 hextet 掩码判定 | `S1` |
+| CE-12 | `input-validator.ts` | `user:pass@host` 凭据混淆与 IPv6 过渡/映射私网段（`::127.0.0.1`、`::ffff:0:127.0.0.1`、`64:ff9b::10.0.0.1`）未拦截 | 拒绝 `parsed.username \|\| parsed.password` 并完整解析嵌入式 IPv4 尾 32 位 | `S1` |
+| CE-13 | `content-url-normalizer.ts` | `basePath = "\\/"` 或 `"\\evil.com"` 产生 `"/\\..."` 协议相对绕过 | 先将 `\` 替换为 `/` 并折叠连续斜杠再包裹单斜杠 | `S4` |
+| CE-14 | `works-orbit-cards.ts` | UTF-16 `slice` 截断可劈裂代理对且在省略号前遗留尾部顿号/逗号 | `Array.from` 码点安全截断并剥离省略号前尾部标点 | `W3` |

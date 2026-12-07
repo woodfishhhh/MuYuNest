@@ -106,11 +106,17 @@ export function sanitizeSlug(raw: string): string {
  * - 只允许 http/https 链接（友链表单用）
  * - 禁止内网 IP（防 SSRF，如 http://192.168.x.x）
  */
-function isPrivateIpv4(host: string): boolean {
+function parseIpv4Octets(host: string): [number, number, number, number] | null {
   const parts = host.split(".");
-  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p))) return false;
-  const [a, b, c, d] = parts.map(Number) as [number, number, number, number];
-  if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p))) return null;
+  const octets = parts.map(Number) as [number, number, number, number];
+  return octets.every((n) => n >= 0 && n <= 255) ? octets : null;
+}
+
+function isPrivateIpv4(host: string): boolean {
+  const octets = parseIpv4Octets(host);
+  if (!octets) return false;
+  const [a, b] = octets;
   return (
     a === 0 ||
     a === 10 ||
@@ -122,23 +128,76 @@ function isPrivateIpv4(host: string): boolean {
   );
 }
 
+function parseIpv6Hextets(raw: string): number[] | null {
+  const host = raw.split("%", 1)[0] ?? "";
+  const halves = host.split("::");
+  if (halves.length > 2) return null;
+
+  const parseSide = (side: string, allowTrailingIpv4: boolean): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]!;
+      if (allowTrailingIpv4 && i === tokens.length - 1 && tok.includes(".")) {
+        const v4 = parseIpv4Octets(tok);
+        if (!v4) return null;
+        out.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
+      } else if (/^[0-9a-f]{1,4}$/.test(tok)) {
+        out.push(Number.parseInt(tok, 16));
+      } else {
+        return null;
+      }
+    }
+    return out;
+  };
+
+  const left = parseSide(halves[0]!, halves.length === 1);
+  if (!left) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+
+  const right = parseSide(halves[1]!, true);
+  if (!right) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) return null;
+  return [...left, ...Array<number>(missing).fill(0), ...right];
+}
+
+function isPrivateIpv6(host: string): boolean {
+  const h = parseIpv6Hextets(host);
+  if (!h) return true;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const allZero0to3 = h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0;
+  if (allZero0to3 && h4 === 0 && h5 === 0 && h6 === 0 && (h7 === 0 || h7 === 1)) return true;
+  if ((h0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0) return true; // fe80::/10, fec0::/10
+  if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true; // 64:ff9b:1::/48 NAT64 local
+
+  const hasEmbeddedV4 =
+    (allZero0to3 && h4 === 0 && (h5 === 0 || h5 === 0xffff)) || // ::/96 and ::ffff:0:0/96
+    (allZero0to3 && h4 === 0xffff && h5 === 0) || // ::ffff:0:0:0/96 SIIT
+    (h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0); // 64:ff9b::/96
+  if (hasEmbeddedV4) {
+    const embedded = `${h6 >> 8}.${h6 & 255}.${h7 >> 8}.${h7 & 255}`;
+    return isPrivateIpv4(embedded);
+  }
+  return false;
+}
+
 function isPrivateHost(rawHostname: string): boolean {
   const host = rawHostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!host || host === "localhost" || host.endsWith(".localhost")) return true;
-  if (isPrivateIpv4(host)) return true;
-  if (host === "::" || host === "::1" || /^0*(?::0*){1,7}$/.test(host) || /^0*(?::0*){1,6}:1$/.test(host)) {
-    return true;
-  }
-  if (host.startsWith("fc") || host.startsWith("fd") || /^fe[89ab]/.test(host)) return true;
-  const v4MappedHex = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (v4MappedHex) {
-    const hi = Number.parseInt(v4MappedHex[1]!, 16);
-    const lo = Number.parseInt(v4MappedHex[2]!, 16);
-    return isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-  }
-  const v4MappedDotted = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (v4MappedDotted) return isPrivateIpv4(v4MappedDotted[1]!);
-  return false;
+  if (host.includes(":")) return isPrivateIpv6(host);
+  return isPrivateIpv4(host);
 }
 
 export function isSafeUrl(url: string): boolean {
@@ -150,8 +209,11 @@ export function isSafeUrl(url: string): boolean {
   try {
     const parsed = new URL(trimmed);
 
-    // 只允许 http 和 https
+    // 只允许 http 和 https，并拒绝凭据混淆（user:pass@host）
     if (!["http:", "https:"].includes(parsed.protocol)) {
+      return false;
+    }
+    if (parsed.username || parsed.password) {
       return false;
     }
 
