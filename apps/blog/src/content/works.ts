@@ -28,7 +28,7 @@ const workProjects: WorkProjectData[] = [
       "面向 VS Code、Cursor、Codex、dsh、JetBrains 与 Neovim 的渐变语法高亮与可插件化视觉特效主题套件。",
     kind: "Theme",
     avatarUrl: "/site-icons/woodfish-theme.svg",
-    liveUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
+    liveUrl: "https://woodfishhhh.github.io/Woodfish-Theme/",
     githubUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
   },
   {
