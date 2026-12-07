@@ -87,7 +87,12 @@ const isMobile = ref(false);
 const supportsWorksOrbit = ref(false);
 const isBlogDocking = ref(false);
 
-const hasWorkActionHover = computed(() => cardActionHovered.value && !cardGrabActive.value);
+const hasWorkActionHover = computed(
+  () =>
+    (cardActionHovered.value ||
+      (store.mode === "works" && store.worksViewMode === "case" && cardHovered.value)) &&
+    !cardGrabActive.value,
+);
 const hasWorkCardGrabHover = computed(
   () =>
     store.mode === "works" &&
@@ -140,6 +145,8 @@ let lastRenderedAt: number | null = null;
 let lastFrameWasCapped = false;
 let calmRouteSince = 0;
 let worksRitualIntensity = 0;
+let worksHoveredFromScene = false;
+let pendingCaseInspect: { slug: string; x: number; y: number } | null = null;
 let introStartTime: number | null = null;
 let introCompleted = false;
 let lastGeometryHoverRaycastAt = Number.NEGATIVE_INFINITY;
@@ -717,6 +724,19 @@ function releaseCardInteraction(event?: PointerEvent) {
     releaseCapture();
     return;
   }
+  if (event && pendingCaseInspect && store.mode === "works" && store.worksViewMode === "case") {
+    const dx = event.clientX - pendingCaseInspect.x;
+    const dy = event.clientY - pendingCaseInspect.y;
+    const slug = pendingCaseInspect.slug;
+    pendingCaseInspect = null;
+    if (Math.hypot(dx, dy) <= 6) {
+      event.stopPropagation();
+      suppressNextCanvasClick = true;
+      store.inspectWork(slug);
+    }
+    return;
+  }
+  pendingCaseInspect = null;
   if (!worksOrbitCards?.isInteracting()) return;
   if (event) {
     updatePointerFromEvent(event);
@@ -777,6 +797,8 @@ function handleCanvasPointerDown(event: PointerEvent) {
       suppressNextCanvasClick = true;
       trackAnalyticsEvent("works-outbound", { action: actionHit.action, project: actionHit.slug });
       window.open(actionHit.url, "_blank", "noopener,noreferrer");
+    } else if (store.worksViewMode === "case" && cardHit && event.button === 0) {
+      pendingCaseInspect = { slug: cardHit.slug, x: event.clientX, y: event.clientY };
     }
     return;
   }
@@ -986,23 +1008,42 @@ onMounted(async () => {
         raycaster.setFromCamera(pointer, threeScene.camera);
         const worksHit = worksOrbitCards.pick(raycaster, pointer);
         const hoverHit = worksOrbitCards.pickHover(raycaster, pointer);
-        worksOrbitCards.setHovered(hoverHit);
+        const focusFallback =
+          !hoverHit && store.focusedWorkSlug
+            ? { action: "live" as const, slug: store.focusedWorkSlug, url: "" }
+            : null;
+        worksOrbitCards.setHovered(hoverHit ?? focusFallback);
+        worksHoveredFromScene = Boolean(hoverHit ?? focusFallback);
         syncWorksMagneticPointerTarget(worksHit);
         cardHovered.value = !!hoverHit || worksOrbitCards.isInteracting();
         cardActionHovered.value = !!worksHit;
         cardGrabActive.value = worksOrbitCards.isInteracting();
-      } else if (cardHovered.value || cardActionHovered.value || cardGrabActive.value) {
+      } else if (store.focusedWorkSlug) {
+        worksOrbitCards.setHovered({ action: "live", slug: store.focusedWorkSlug, url: "" });
+        worksHoveredFromScene = true;
+        if (cardHovered.value || cardActionHovered.value || cardGrabActive.value) {
+          clearSceneMagneticPointerTarget();
+          clearWorkCardFlags();
+        }
+      } else if (
+        worksHoveredFromScene ||
+        cardHovered.value ||
+        cardActionHovered.value ||
+        cardGrabActive.value
+      ) {
         worksOrbitCards.setHovered(null);
+        worksHoveredFromScene = false;
         clearSceneMagneticPointerTarget();
         clearWorkCardFlags();
       }
     } else if (
-      worksOrbitCards ||
+      worksHoveredFromScene ||
       cardHovered.value ||
       cardActionHovered.value ||
       cardGrabActive.value
     ) {
       worksOrbitCards?.setHovered(null);
+      worksHoveredFromScene = false;
       clearSceneMagneticPointerTarget();
       clearWorkCardFlags();
     }
@@ -1094,6 +1135,7 @@ watch(
 watch(
   () => store.worksViewMode,
   () => {
+    pendingCaseInspect = null;
     clearSceneMagneticPointerTarget();
     clearWorkCardFlags();
     worksOrbitCards?.clearInteraction();
@@ -1101,6 +1143,13 @@ watch(
     applyThemeGeometryState(theme.value);
     updateWorksOrbitCards();
     sceneLoop?.requestRender();
+  },
+);
+
+watch(
+  () => store.focusedWorkSlug,
+  () => {
+    if (store.mode === "works" && supportsWorksOrbit.value) sceneLoop?.requestRender();
   },
 );
 

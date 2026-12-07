@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, shallowRef } from "vue";
+import { computed, getCurrentInstance, onMounted, onUnmounted, shallowRef, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
+import WorkDetailSheet from "@/components/home/works/WorkDetailSheet.vue";
 import WorksCaseView from "@/components/home/works/WorksCaseView.vue";
 import WorksViewToggle from "@/components/home/works/WorksViewToggle.vue";
 import { useSiteStore } from "@/stores/site";
 import type { WorkProjectData } from "@/types/content";
 import { WIDE_LAYOUT_MEDIA_QUERY } from "@/utils/responsive";
 
-defineProps<{ works: WorkProjectData[] }>();
+const props = defineProps<{ works: WorkProjectData[] }>();
 
 const store = useSiteStore();
+const hasRouter = Boolean(getCurrentInstance()?.appContext.config.globalProperties.$router);
+const route = hasRouter ? useRoute() : null;
+const router = hasRouter ? useRouter() : null;
+
 let mediaQueryList: MediaQueryList | null = null;
 const isWideLayout = shallowRef(
   typeof window === "undefined" || typeof window.matchMedia !== "function"
@@ -23,7 +29,67 @@ const handleMediaChange = (event: MediaQueryListEvent) => {
   isWideLayout.value = event.matches;
 };
 
+function shortLabel(name: string) {
+  const paren = name.indexOf("（");
+  return paren > 0 ? name.slice(0, paren) : name;
+}
+
+function syncWorkQuery(slug: string | null) {
+  if (!route || !router || route.name !== "works") return;
+  const current = typeof route.query.work === "string" ? route.query.work : null;
+  if (current === slug) return;
+  const nextQuery = { ...route.query };
+  if (slug) nextQuery.work = slug;
+  else delete nextQuery.work;
+  void router.replace({ query: nextQuery });
+}
+
+function openWork(slug: string) {
+  store.inspectWork(slug);
+  syncWorkQuery(slug);
+}
+
+function closeWork() {
+  store.inspectWork(null);
+  syncWorkQuery(null);
+}
+
+function handleWorksHotkeys(event: KeyboardEvent) {
+  if (store.mode !== "works" || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.isContentEditable)
+  )
+    return;
+  if (isWideLayout.value && (event.key === "v" || event.key === "V")) {
+    store.setWorksViewMode(store.worksViewMode === "orbit" ? "case" : "orbit");
+    return;
+  }
+  const digit = Number(event.key);
+  if (Number.isInteger(digit) && digit >= 1 && digit <= props.works.length) {
+    openWork(props.works[digit - 1]!.slug);
+  }
+}
+
+if (route) {
+  watch(
+    () => [route.name, route.query.work] as const,
+    ([name, work]) => {
+      if (name !== "works") return;
+      const slug = typeof work === "string" ? work : null;
+      if (slug && props.works.some((item) => item.slug === slug)) store.inspectWork(slug);
+      else if (!slug && store.inspectedWorkSlug) store.inspectWork(null);
+    },
+    { immediate: true },
+  );
+}
+
 onMounted(() => {
+  if (typeof window !== "undefined") window.addEventListener("keydown", handleWorksHotkeys);
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
   mediaQueryList = window.matchMedia(WIDE_LAYOUT_MEDIA_QUERY);
   isWideLayout.value = mediaQueryList.matches;
@@ -33,6 +99,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (typeof window !== "undefined") window.removeEventListener("keydown", handleWorksHotkeys);
   if (!mediaQueryList) return;
   if (typeof mediaQueryList.removeEventListener === "function")
     mediaQueryList.removeEventListener("change", handleMediaChange);
@@ -63,11 +130,46 @@ onUnmounted(() => {
       </li>
     </ul>
 
+    <nav
+      v-if="isWideLayout"
+      class="works-panel__dock"
+      :class="{ 'works-panel__dock--case': store.worksViewMode === 'case' }"
+      data-testid="works-index-dock"
+      aria-label="作品索引"
+    >
+      <button
+        v-for="(work, index) in works"
+        :key="work.slug"
+        type="button"
+        class="works-panel__dock-item"
+        :class="{
+          'is-active':
+            store.inspectedWorkSlug === work.slug || store.focusedWorkSlug === work.slug,
+        }"
+        :data-work-slug="work.slug"
+        @mouseenter="store.setFocusedWork(work.slug)"
+        @mouseleave="store.setFocusedWork(null)"
+        @focus="store.setFocusedWork(work.slug)"
+        @blur="store.setFocusedWork(null)"
+        @click="openWork(work.slug)"
+      >
+        <span class="works-panel__dock-num">{{ String(index + 1).padStart(2, "0") }}</span>
+        <span>{{ shortLabel(work.name) }}</span>
+      </button>
+    </nav>
+
     <Transition name="works-case-view">
       <div v-if="showCaseView" class="works-panel__body">
-        <WorksCaseView :works="works" :active="store.mode === 'works'" />
+        <WorksCaseView :works="works" :active="store.mode === 'works'" @inspect="openWork" />
       </div>
     </Transition>
+
+    <WorkDetailSheet
+      :works="works"
+      :slug="store.inspectedWorkSlug"
+      @select="openWork"
+      @close="closeWork"
+    />
   </div>
 </template>
 
@@ -109,6 +211,66 @@ onUnmounted(() => {
   flex: 1;
   overflow: auto;
   pointer-events: auto;
+}
+
+.works-panel__dock {
+  position: fixed;
+  bottom: 1.2rem;
+  left: 50%;
+  z-index: 24;
+  display: inline-flex;
+  width: max-content;
+  max-width: calc(100vw - 2.5rem);
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 0.16rem;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 0.24rem 0.32rem;
+  background: color-mix(in srgb, var(--stage-bg) 78%, var(--surface-soft));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  pointer-events: auto;
+}
+
+.works-panel__dock--case {
+  bottom: auto;
+  top: 5.5rem;
+  left: 2.5rem;
+  transform: none;
+  max-width: calc(100vw - 14.5rem);
+}
+
+.works-panel__dock-item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.36rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.38rem 0.68rem;
+  background: transparent;
+  color: var(--stage-hint);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.works-panel__dock-item:hover,
+.works-panel__dock-item.is-active {
+  background: var(--surface-soft);
+  color: var(--stage-fg);
+}
+
+.works-panel__dock-num {
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  color: var(--accent);
 }
 
 .works-case-view-enter-active,

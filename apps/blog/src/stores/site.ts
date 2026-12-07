@@ -13,6 +13,9 @@ interface SiteState {
   blogScrollTop: number;
   cubeStep: number;
   worksViewMode: WorksViewMode;
+  focusedWorkSlug: string | null;
+  inspectedWorkSlug: string | null;
+  commandPaletteOpen: boolean;
   homeExperience: HomeExperience;
   hasHomeExperienceChoice: boolean;
 }
@@ -25,6 +28,9 @@ export const useSiteStore = defineStore("site", {
     blogScrollTop: 0,
     cubeStep: 0,
     worksViewMode: "orbit",
+    focusedWorkSlug: null,
+    inspectedWorkSlug: null,
+    commandPaletteOpen: false,
     homeExperience: "roam",
     hasHomeExperienceChoice: false,
   }),
@@ -43,6 +49,10 @@ export const useSiteStore = defineStore("site", {
       this.isFocusing = false;
       this.activePostSlug = null;
       if (mode === "works") this.worksViewMode = "orbit";
+      else {
+        this.focusedWorkSlug = null;
+        this.inspectedWorkSlug = null;
+      }
     },
     syncRouteMode(mode: SitePanelMode) {
       this.mode = mode;
@@ -51,6 +61,10 @@ export const useSiteStore = defineStore("site", {
       }
       this.activePostSlug = null;
       if (mode === "works") this.worksViewMode = "orbit";
+      else {
+        this.focusedWorkSlug = null;
+        this.inspectedWorkSlug = null;
+      }
     },
     goHome() {
       this.setPanelMode("home");
@@ -72,6 +86,16 @@ export const useSiteStore = defineStore("site", {
     },
     setWorksViewMode(mode: WorksViewMode) {
       this.worksViewMode = mode;
+    },
+    setFocusedWork(slug: string | null) {
+      this.focusedWorkSlug = slug;
+    },
+    inspectWork(slug: string | null) {
+      this.inspectedWorkSlug = slug;
+      if (slug) this.focusedWorkSlug = slug;
+    },
+    setCommandPaletteOpen(open: boolean) {
+      this.commandPaletteOpen = open;
     },
     enterReading(slug: string) {
       this.mode = "reading";
