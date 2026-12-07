@@ -8,7 +8,7 @@ import type {
 import { Hono } from "hono";
 import { nanoid } from "nanoid";
 
-import { hashInviteCode, hashToken } from "../auth.js";
+import { ensureScope, hashInviteCode, hashToken } from "../auth.js";
 import {
   getAuth,
   jsonError,
@@ -40,12 +40,15 @@ export function createAdminRoutes() {
     }
     const scopes = normalizeScopes(body.scopes);
     if (!scopes?.length) return jsonError(c, 400, "VALIDATION_FAILED", "Token scopes are invalid.");
-    if (auth.user.role !== "admin" && scopes.some((s) => PRIVILEGED.has(s))) {
+    if (
+      !(auth.user.role === "admin" && ensureScope(auth, "admin")) &&
+      scopes.some((s) => PRIVILEGED.has(s))
+    ) {
       return jsonError(
         c,
         403,
         "AUTH_FORBIDDEN",
-        "Non-admin token cannot include privileged scopes.",
+        "Token cannot include privileged scopes without admin scope.",
       );
     }
     const expiresAt = parseOptionalIsoDate(body.expiresAt);
@@ -95,7 +98,8 @@ export function createAdminRoutes() {
       id,
     );
     if (!row) return jsonError(c, 404, "TOKEN_NOT_FOUND", "Token not found.");
-    if (auth.user.role !== "admin" && row.user_id !== auth.user.id) {
+    const isFullAdmin = auth.user.role === "admin" && ensureScope(auth, "admin");
+    if (!isFullAdmin && row.user_id !== auth.user.id) {
       return jsonError(c, 403, "AUTH_FORBIDDEN", "Forbidden.");
     }
     const revokedAt = row.revoked_at ?? new Date().toISOString();
@@ -193,13 +197,20 @@ export function createAdminRoutes() {
   );
 
   routes.post("/api/users/:id/disable", requireAuth("admin-only"), (c) => {
+    const auth = getAuth(c);
     const repo = c.get("repo");
     const id = c.req.param("id");
-    const row = repo.get<{ id: string; disabled_at: string | null }>(
-      "SELECT id, disabled_at FROM users WHERE id = ? LIMIT 1",
+    if (id === auth.user.id) {
+      return jsonError(c, 403, "AUTH_FORBIDDEN", "Cannot disable your own account.");
+    }
+    const row = repo.get<{ id: string; role: "admin" | "member"; disabled_at: string | null }>(
+      "SELECT id, role, disabled_at FROM users WHERE id = ? LIMIT 1",
       id,
     );
     if (!row) return jsonError(c, 404, "USER_NOT_FOUND", "User not found.");
+    if (row.role === "admin") {
+      return jsonError(c, 403, "AUTH_FORBIDDEN", "Cannot disable an admin account.");
+    }
     const disabledAt = row.disabled_at ?? new Date().toISOString();
     if (!row.disabled_at) {
       repo.tx(() => {

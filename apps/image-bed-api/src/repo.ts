@@ -13,6 +13,7 @@ import {
 import { nanoid } from "nanoid";
 
 import { parseScopes } from "./auth.js";
+import { KnownApiError } from "./http.js";
 import type { StoredImageVariant } from "./storage.js";
 
 export const TOKEN_SCOPES: ReadonlySet<string> = new Set<TokenScope>([
@@ -61,6 +62,7 @@ type RawImage = Omit<ImageRecord, "variants" | "isPublic" | "tags" | "defaultVar
 };
 
 const MAX_CURSOR: [string, string] = ["9999-12-31T23:59:59.999Z", "\uffff"];
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const IMG_COLS = `id, owner_user_id AS ownerUserId, display_name AS displayName, alt_text AS altText,
   source, hash, original_mime AS originalMime, original_ext AS originalExt, width, height,
   size_bytes AS sizeBytes, default_variant AS defaultVariant, is_public AS isPublic, tags,
@@ -69,9 +71,17 @@ const IMG_COLS = `id, owner_user_id AS ownerUserId, display_name AS displayName,
 export const isTokenScope = (scope: string): scope is TokenScope => TOKEN_SCOPES.has(scope);
 
 export function decodeCursor(raw: string | undefined): [string, string] {
-  if (!raw?.trim()) return MAX_CURSOR;
+  if (raw === undefined || raw.trim().length === 0) return MAX_CURSOR;
   const sep = raw.indexOf("|");
-  return sep === -1 ? [raw, ""] : [raw.slice(0, sep), raw.slice(sep + 1)];
+  const ts = sep === -1 ? raw.trim() : raw.slice(0, sep);
+  const id = sep === -1 ? "" : raw.slice(sep + 1);
+  if (!ISO_TS_RE.test(ts) || !Number.isFinite(Date.parse(ts))) {
+    throw new KnownApiError(400, "VALIDATION_FAILED", "Invalid pagination cursor.");
+  }
+  if (sep !== -1 && (id.length === 0 || id.length > 128 || /[\u0000-\u001f]/.test(id))) {
+    throw new KnownApiError(400, "VALIDATION_FAILED", "Invalid pagination cursor.");
+  }
+  return [ts, id];
 }
 
 export function parseTagsJson(raw: string | null | undefined): string[] {
@@ -91,10 +101,12 @@ const nextCursor = (rows: ReadonlyArray<{ createdAt: string; id: string }>, hasM
 
 const SQL = {
   getImage: `SELECT ${IMG_COLS} FROM images WHERE id = ? LIMIT 1`,
-  findByHash: `SELECT ${IMG_COLS} FROM images WHERE hash = ? ORDER BY deleted_at IS NOT NULL ASC, created_at DESC LIMIT 1`,
+  findUploadByHash: `SELECT ${IMG_COLS} FROM images WHERE hash = ? ORDER BY deleted_at IS NOT NULL ASC, created_at DESC LIMIT 1`,
+  findPrecheckByHash: `SELECT ${IMG_COLS} FROM images WHERE hash = ? AND deleted_at IS NULL AND (owner_user_id = ? OR is_public = 1) ORDER BY created_at DESC LIMIT 1`,
   listAdmin: `SELECT ${IMG_COLS} FROM images WHERE deleted_at IS NULL AND (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?`,
   listOwner: `SELECT ${IMG_COLS} FROM images WHERE owner_user_id = ? AND deleted_at IS NULL AND (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?`,
   listPublic: `SELECT ${IMG_COLS} FROM images WHERE is_public = 1 AND deleted_at IS NULL AND (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?`,
+  listPublicByTag: `SELECT ${IMG_COLS} FROM images WHERE is_public = 1 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM json_each(images.tags) WHERE value = ?) AND (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?`,
   variantsBatch:
     "SELECT image_id AS imageId, kind, mime, relative_path AS relativePath, public_url AS publicUrl, width, height, size_bytes AS sizeBytes FROM image_variants WHERE image_id IN (SELECT value FROM json_each(?))",
   variantsByImage:
@@ -242,8 +254,13 @@ export class ImageBedRepo {
     };
   }
 
-  findTemplateByHash(hash: string) {
-    const row = this.get<RawImage>(SQL.findByHash, hash);
+  findPrecheckTemplate(hash: string, ownerUserId: string) {
+    const row = this.get<RawImage>(SQL.findPrecheckByHash, hash, ownerUserId);
+    return row ? { row, variants: this.all<ImageVariant>(SQL.variantsByImage, row.id) } : null;
+  }
+
+  findUploadDedupTemplate(hash: string) {
+    const row = this.get<RawImage>(SQL.findUploadByHash, hash);
     return row ? { row, variants: this.all<ImageVariant>(SQL.variantsByImage, row.id) } : null;
   }
 
@@ -277,14 +294,10 @@ export class ImageBedRepo {
 
   listPublicGallery(limit: number, cursor: string | undefined, tag?: string) {
     const [ts, id] = decodeCursor(cursor);
-    const rows = this.all<RawImage>(
-      SQL.listPublic,
-      ts,
-      id,
-      (tag ? Math.min(limit * 4, 200) : limit) + 1,
-    );
-    const filtered = tag ? rows.filter((r) => parseTagsJson(r.tags).includes(tag)) : rows;
-    const trimmed = filtered.slice(0, limit);
+    const rows = tag
+      ? this.all<RawImage>(SQL.listPublicByTag, tag, ts, id, limit + 1)
+      : this.all<RawImage>(SQL.listPublic, ts, id, limit + 1);
+    const trimmed = rows.slice(0, limit);
     const items: PublicGalleryItem[] = this.hydrate(trimmed).map((img) => {
       const display = img.variants.find((v) => v.kind === img.defaultVariant) ?? img.variants[0];
       const thumb = img.variants.find((v) => v.kind === "thumb") ?? display;
@@ -304,7 +317,7 @@ export class ImageBedRepo {
         createdAt: img.createdAt,
       };
     });
-    return { items, nextCursor: nextCursor(trimmed, filtered.length > limit) };
+    return { items, nextCursor: nextCursor(trimmed, rows.length > limit) };
   }
 
   listAuditLogs(limit: number, cursor: string | undefined) {

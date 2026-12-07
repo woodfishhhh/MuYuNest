@@ -47,7 +47,7 @@ export function requireAuth(scope?: TokenScope | "admin-only"): MiddlewareHandle
     );
     c.set("auth", auth);
     if (!auth) return jsonError(c, 401, "AUTH_INVALID_TOKEN", "Missing or invalid bearer token.");
-    if (scope === "admin-only" && auth.user.role !== "admin") {
+    if (scope === "admin-only" && (auth.user.role !== "admin" || !ensureScope(auth, "admin"))) {
       return jsonError(c, 403, "AUTH_FORBIDDEN", "Forbidden.");
     }
     if (scope && scope !== "admin-only" && !ensureScope(auth, scope)) {

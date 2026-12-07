@@ -17,6 +17,7 @@ type FilterMode = "all" | "public" | "private" | "referenced" | "unreferenced";
 const props = defineProps<{
   deletingIds: Set<string>;
   images: ImageRecord[];
+  isAdmin: boolean;
   loading: boolean;
   nextCursor: string | null;
 }>();
@@ -65,19 +66,31 @@ function submitEdit() {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  emit("update", editingImage.value.id, {
+  const patch: UpdateImageRequest = {
     altText: editForm.altText.trim() || null,
-    blogRefCount: Math.max(0, Math.trunc(Number(editForm.blogRefCount) || 0)),
     tags,
-  });
+  };
+  if (props.isAdmin) {
+    patch.blogRefCount = Math.max(0, Math.trunc(Number(editForm.blogRefCount) || 0));
+  }
+  emit("update", editingImage.value.id, patch);
   editingImage.value = null;
+}
+
+function openDeleteDialog(img: ImageRecord) {
+  hardDelete.value = false;
+  deleteTarget.value = img;
+}
+
+function closeDeleteDialog() {
+  deleteTarget.value = null;
+  hardDelete.value = false;
 }
 
 function confirmDelete() {
   if (!deleteTarget.value) return;
   emit("delete", deleteTarget.value.id, hardDelete.value);
-  deleteTarget.value = null;
-  hardDelete.value = false;
+  closeDeleteDialog();
 }
 </script>
 
@@ -185,7 +198,7 @@ function confirmDelete() {
               class="danger"
               :disabled="deletingIds.has(img.id)"
               type="button"
-              @click="deleteTarget = img"
+              @click="openDeleteDialog(img)"
             >
               删除
             </button>
@@ -232,7 +245,7 @@ function confirmDelete() {
           标签（逗号分隔）
           <input v-model="editForm.tagsText" type="text" placeholder="works, blog, cover" />
         </label>
-        <label>
+        <label v-if="isAdmin">
           博客引用计数
           <input v-model.number="editForm.blogRefCount" type="number" min="0" />
         </label>
@@ -252,7 +265,7 @@ function confirmDelete() {
       class="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      @click.self="deleteTarget = null"
+      @click.self="closeDeleteDialog"
     >
       <div class="modal-card">
         <h3 style="margin: 0">确认删除图片</h3>
@@ -265,7 +278,7 @@ function confirmDelete() {
           <button class="danger" type="button" @click="confirmDelete">
             {{ hardDelete ? "永久删除" : "软删除" }}
           </button>
-          <button type="button" @click="deleteTarget = null">取消</button>
+          <button type="button" @click="closeDeleteDialog">取消</button>
         </div>
       </div>
     </div>

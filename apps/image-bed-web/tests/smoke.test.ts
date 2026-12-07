@@ -19,8 +19,10 @@ describe("image-bed-web", () => {
     expect(buildMarkdownSnippet("demo", "https://img.woodfish.site/o/webp/a.webp")).toBe(
       "![demo](https://img.woodfish.site/o/webp/a.webp)",
     );
-    expect(buildHtmlSnippet('a "quote"', "https://img.woodfish.site/o/webp/a.webp")).toBe(
-      '<img src="https://img.woodfish.site/o/webp/a.webp" alt="a &quot;quote&quot;" loading="lazy" />',
+    expect(
+      buildHtmlSnippet(`a "quote" & <tag>'`, `https://img.woodfish.site/o/webp/a.webp?x=1&y="2"`),
+    ).toBe(
+      '<img src="https://img.woodfish.site/o/webp/a.webp?x=1&amp;y=&quot;2&quot;" alt="a &quot;quote&quot; &amp; &lt;tag&gt;&#39;" loading="lazy" />',
     );
   });
 });

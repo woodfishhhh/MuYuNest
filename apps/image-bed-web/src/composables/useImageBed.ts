@@ -108,15 +108,17 @@ export function useImageBed() {
   const users = shallowRef<UserRecord[]>([]);
 
   const isAuthed = computed(() => token.value.length > 0 && !!me.value);
-  const isAdmin = computed(() => me.value?.role === "admin");
+  const canManageTokens = computed(() =>
+    Boolean(me.value?.scopes?.includes("tokens:manage") || me.value?.scopes?.includes("admin")),
+  );
+  const isAdmin = computed(
+    () => me.value?.role === "admin" && Boolean(me.value?.scopes?.includes("admin")),
+  );
   const tabs = computed<Array<{ id: TabId; label: string }>>(() => {
     const base: Array<{ id: TabId; label: string }> = [{ id: "gallery", label: "精选画廊" }];
     if (!isAuthed.value) return base;
-    base.push(
-      { id: "upload", label: "极速上传" },
-      { id: "images", label: "图库管理" },
-      { id: "tokens", label: "访问令牌" },
-    );
+    base.push({ id: "upload", label: "极速上传" }, { id: "images", label: "图库管理" });
+    if (canManageTokens.value) base.push({ id: "tokens", label: "访问令牌" });
     if (isAdmin.value) {
       base.push(
         { id: "invites", label: "邀请码" },
@@ -142,11 +144,17 @@ export function useImageBed() {
     if (auth && token.value) headers.set("authorization", `Bearer ${token.value}`);
     const resp = await fetch(`${endpoint}${path}`, { ...init, headers });
     const text = await resp.text();
-    const json = text ? (JSON.parse(text) as T | { error?: { message?: string } }) : null;
+    let json: (T & { error?: { message?: string } }) | null = null;
+    if (text) {
+      try {
+        json = JSON.parse(text) as T & { error?: { message?: string } };
+      } catch {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        throw new Error("服务返回了非 JSON 响应。");
+      }
+    }
     if (!resp.ok) {
-      throw new Error(
-        (json as { error?: { message?: string } } | null)?.error?.message || `HTTP ${resp.status}`,
-      );
+      throw new Error(json?.error?.message || `HTTP ${resp.status}`);
     }
     return json as T;
   }
@@ -188,14 +196,18 @@ export function useImageBed() {
 
   async function loginWithToken() {
     busy.value = true;
+    const candidate = tokenDraft.value.trim();
+    const previous = token.value;
     try {
-      token.value = tokenDraft.value.trim();
-      localStorage.setItem(STORAGE_KEY, token.value);
+      token.value = candidate;
       if (await validateToken()) {
+        localStorage.setItem(STORAGE_KEY, candidate);
         authModalOpen.value = false;
         activeTab.value = "upload";
         syncHash("upload");
         flash("已登录管理工作台");
+      } else {
+        token.value = previous;
       }
     } finally {
       busy.value = false;
@@ -257,15 +269,19 @@ export function useImageBed() {
   }
 
   async function updateImage(id: string, patch: UpdateImageRequest) {
-    const updated = await api<ImageRecord>(`/api/images/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(patch),
-    });
-    imagesFeed.items.value = imagesFeed.items.value.map((item) =>
-      item.id === id ? updated : item,
-    );
-    flash(updated.isPublic ? "已更新并同步至公开画廊" : "图片属性已更新");
-    void gallery.load(true);
+    try {
+      const updated = await api<ImageRecord>(`/api/images/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      imagesFeed.items.value = imagesFeed.items.value.map((item) =>
+        item.id === id ? updated : item,
+      );
+      flash(updated.isPublic ? "已更新并同步至公开画廊" : "图片属性已更新");
+      void gallery.load(true);
+    } catch (error) {
+      globalError.value = formatError(error);
+    }
   }
 
   async function deleteImage(id: string, hard = false) {
@@ -276,6 +292,8 @@ export function useImageBed() {
       imagesFeed.items.value = imagesFeed.items.value.filter((item) => item.id !== id);
       flash(hard ? "已永久删除并回收未引用文件" : "已软删除图片");
       void gallery.load(true);
+    } catch (error) {
+      globalError.value = formatError(error);
     } finally {
       const next = new Set(deletingIds.value);
       next.delete(id);
@@ -374,9 +392,22 @@ export function useImageBed() {
   }
 
   const copyText = async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    flash("已复制到剪贴板");
+    try {
+      await navigator.clipboard.writeText(text);
+      flash("已复制到剪贴板");
+    } catch (error) {
+      globalError.value = `复制失败: ${formatError(error)}`;
+    }
   };
+
+  async function runAction(fn: () => Promise<void>) {
+    try {
+      globalError.value = "";
+      await fn();
+    } catch (error) {
+      globalError.value = formatError(error);
+    }
+  }
 
   async function createToken() {
     const name = tokenForm.name.trim();
@@ -385,26 +416,29 @@ export function useImageBed() {
       globalError.value = "令牌名称和权限范围为必填项。";
       return;
     }
-    const data = await api<CreateTokenResponse>("/api/tokens", {
-      method: "POST",
-      body: JSON.stringify({
-        name,
-        scopes,
-        expiresAt: tokenForm.expiresAt ? new Date(tokenForm.expiresAt).toISOString() : null,
-      }),
+    await runAction(async () => {
+      const data = await api<CreateTokenResponse>("/api/tokens", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          scopes,
+          expiresAt: tokenForm.expiresAt ? new Date(tokenForm.expiresAt).toISOString() : null,
+        }),
+      });
+      lastRawToken.value = data.token;
+      tokenForm.name = "";
+      tokenForm.expiresAt = "";
+      flash("令牌已创建");
+      tokens.value = (await api<ListTokensResponse>("/api/tokens")).items;
     });
-    lastRawToken.value = data.token;
-    tokenForm.name = "";
-    tokenForm.expiresAt = "";
-    flash("令牌已创建");
-    tokens.value = (await api<ListTokensResponse>("/api/tokens")).items;
   }
 
-  async function revokeToken(id: string) {
-    await api(`/api/tokens/${id}/revoke`, { method: "POST" });
-    flash("令牌已撤销");
-    tokens.value = (await api<ListTokensResponse>("/api/tokens")).items;
-  }
+  const revokeToken = (id: string) =>
+    runAction(async () => {
+      await api(`/api/tokens/${id}/revoke`, { method: "POST" });
+      flash("令牌已撤销");
+      tokens.value = (await api<ListTokensResponse>("/api/tokens")).items;
+    });
 
   async function createInvite() {
     const maxUses = Number(inviteMaxUses.value);
@@ -412,30 +446,35 @@ export function useImageBed() {
       globalError.value = "邀请码最大使用次数至少为 1。";
       return;
     }
-    const data = await api<CreateInviteResponse>("/api/invites", {
-      method: "POST",
-      body: JSON.stringify({
-        maxUses,
-        expiresAt: inviteExpiresAt.value ? new Date(inviteExpiresAt.value).toISOString() : null,
-      }),
+    await runAction(async () => {
+      const data = await api<CreateInviteResponse>("/api/invites", {
+        method: "POST",
+        body: JSON.stringify({
+          maxUses,
+          expiresAt: inviteExpiresAt.value ? new Date(inviteExpiresAt.value).toISOString() : null,
+        }),
+      });
+      lastInviteCode.value = data.inviteCode;
+      flash("邀请码已创建");
+      invites.value = (await api<ListInvitesResponse>("/api/invites")).items;
     });
-    lastInviteCode.value = data.inviteCode;
-    flash("邀请码已创建");
-    invites.value = (await api<ListInvitesResponse>("/api/invites")).items;
   }
 
-  async function disableInvite(id: string) {
-    await api(`/api/invites/${id}/disable`, { method: "POST" });
-    flash("邀请码已禁用");
-    invites.value = (await api<ListInvitesResponse>("/api/invites")).items;
-  }
+  const disableInvite = (id: string) =>
+    runAction(async () => {
+      await api(`/api/invites/${id}/disable`, { method: "POST" });
+      flash("邀请码已禁用");
+      invites.value = (await api<ListInvitesResponse>("/api/invites")).items;
+    });
 
-  async function disableUser(id: string) {
+  const disableUser = (id: string) => {
     if (!window.confirm(`确认禁用用户 ${id}？其名下令牌将被立即吊销。`)) return;
-    await api(`/api/users/${id}/disable`, { method: "POST" });
-    flash("用户已禁用");
-    users.value = (await api<ListUsersResponse>("/api/users")).items;
-  }
+    return runAction(async () => {
+      await api(`/api/users/${id}/disable`, { method: "POST" });
+      flash("用户已禁用");
+      users.value = (await api<ListUsersResponse>("/api/users")).items;
+    });
+  };
 
   async function refreshTab(tab: TabId = activeTab.value) {
     try {
@@ -464,8 +503,14 @@ export function useImageBed() {
     await refreshTab(next);
   }
 
+  function isEditableTarget(target: EventTarget | null) {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+  }
+
   function onGlobalPaste(event: ClipboardEvent) {
-    if (!isAuthed.value) return;
+    if (!isAuthed.value || authModalOpen.value || isEditableTarget(event.target)) return;
     const files: File[] = [];
     for (const item of Array.from(event.clipboardData?.items ?? [])) {
       if (item.kind === "file" && item.type.startsWith("image/")) {

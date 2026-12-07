@@ -19,6 +19,7 @@ export interface MeResponse {
   role: UserRole;
   createdAt: string;
   disabledAt: string | null;
+  scopes?: string[];
 }
 
 export interface RegisterRequest {

@@ -310,7 +310,7 @@ describe("image-bed-api property tests & invariants", () => {
               model.set(body.id, { hash: p.hash, deleted: false, isPublic: op.isPublic });
             } else if (op.kind === "precheck") {
               const p = payloads[op.payloadIdx];
-              const expectHit = [...model.values()].some((m) => m.hash === p.hash);
+              const expectHit = [...model.values()].some((m) => !m.deleted && m.hash === p.hash);
               const res = await fixture.request("http://local/api/upload/precheck", {
                 method: "POST",
                 headers: {
@@ -394,20 +394,13 @@ describe("image-bed-api property tests & invariants", () => {
     expect(upA.status).toBe(201);
     const imgA = (await upA.json()) as { id: string; url: string };
 
-    // User B instant-dedups the same hash
-    const upB = await fixture.request("http://local/api/upload/precheck", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${userB.raw}`, "content-type": "application/json" },
-      body: JSON.stringify({ hash, displayName: "b.png" }),
-    });
+    // User B submits real image bytes -> physical file dedup safely reuses stored files
+    const upB = await uploadBytes(fixture, userB.raw, bytes, "b.png");
     expect(upB.status).toBe(201);
-    const precheckBody = (await upB.json()) as {
-      matched: boolean;
-      image: { id: string; instant: boolean };
-    };
-    expect(precheckBody.matched).toBe(true);
-    expect(precheckBody.image.instant).toBe(true);
-    const imgBId = precheckBody.image.id;
+    const upBBody = (await upB.json()) as { id: string; instant: boolean; hash: string };
+    expect(upBBody.hash).toBe(hash);
+    expect(upBBody.instant).toBe(true);
+    const imgBId = upBBody.id;
 
     // Hard-delete A: physical files MUST remain intact because B still references them!
     const delA = await fixture.request(`http://local/api/images/${imgA.id}?hard=true`, {
@@ -611,5 +604,213 @@ describe("image-bed-api property tests & invariants", () => {
 
     expect(seen).toHaveLength(17);
     expect([...new Set(seen)].sort()).toEqual(expectedIds.sort());
+  });
+
+  it("P0-1 Regression: precheck never exposes other users' private or soft-deleted images", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const memberA = seedUser(fixture, "member", ["upload", "images:read", "images:delete"]);
+    const memberB = seedUser(fixture, "member", ["upload", "images:read"]);
+    const { bytes, hash } = await makeColorPng("#cc2255");
+
+    const upA = await uploadBytes(fixture, memberA.raw, bytes, "secret.png", { isPublic: false });
+    expect(upA.status).toBe(201);
+    const imgA = (await upA.json()) as { id: string };
+
+    // Member B cannot precheck Member A's active private image
+    const preB1 = await fixture.request("http://local/api/upload/precheck", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${memberB.raw}`, "content-type": "application/json" },
+      body: JSON.stringify({ hash, displayName: "leaked.png", isPublic: true }),
+    });
+    expect(preB1.status).toBe(200);
+    expect(await preB1.json()).toEqual({ matched: false });
+
+    // Soft-delete Member A's image -> neither Member B nor Member A can precheck it
+    const softDel = await fixture.request(`http://local/api/images/${imgA.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberA.raw}` },
+    });
+    expect(softDel.status).toBe(200);
+
+    for (const token of [memberB.raw, memberA.raw]) {
+      const pre = await fixture.request("http://local/api/upload/precheck", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ hash, displayName: "revived.png", isPublic: true }),
+      });
+      expect(pre.status).toBe(200);
+      expect(await pre.json()).toEqual({ matched: false });
+    }
+
+    // Public gallery remains completely empty
+    const gal = (await (await fixture.request("http://local/api/gallery")).json()) as {
+      items: unknown[];
+    };
+    expect(gal.items).toHaveLength(0);
+
+    // Oversized precheck sizeBytes is rejected with 413
+    const tooBig = await fixture.request("http://local/api/upload/precheck", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${memberA.raw}`, "content-type": "application/json" },
+      body: JSON.stringify({ hash, displayName: "huge.png", sizeBytes: fixture.env.maxUploadBytes + 1 }),
+    });
+    expect(tooBig.status).toBe(413);
+  });
+
+  it("P0-2 Regression: restricted-scope admin token cannot escalate privileges", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const adminUploadOnly = seedUser(fixture, "admin", ["upload"]);
+    const adminTokensOnly = seedUser(fixture, "admin", ["tokens:manage"]);
+
+    const deniedCalls: Array<[string, RequestInit]> = [
+      ["http://local/api/users", { method: "GET" }],
+      ["http://local/api/audit-logs", { method: "GET" }],
+      ["http://local/api/invites", { method: "GET" }],
+      ["http://local/api/images", { method: "GET" }],
+      [
+        "http://local/api/tokens",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "escalated", scopes: ["admin"] }),
+        },
+      ],
+    ];
+
+    for (const [url, init] of deniedCalls) {
+      const res = await fixture.request(url, {
+        ...init,
+        headers: { ...init.headers, Authorization: `Bearer ${adminUploadOnly.raw}` },
+      });
+      expect(res.status, `expected 403 for upload-only admin on ${url}`).toBe(403);
+    }
+
+    // Even admin with tokens:manage (without admin scope) cannot mint an admin-scoped token
+    const mintAdmin = await fixture.request("http://local/api/tokens", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminTokensOnly.raw}`, "content-type": "application/json" },
+      body: JSON.stringify({ name: "sneaky-admin", scopes: ["admin"] }),
+    });
+    expect(mintAdmin.status).toBe(403);
+  });
+
+  it("P1-1 Regression: public gallery tag filter pushes down to SQL and paginates without truncation", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const admin = seedUser(fixture, "admin", ["admin"]);
+    const ins = fixture.db.prepare(
+      `INSERT INTO images (id, owner_user_id, display_name, alt_text, source, hash, original_mime, original_ext, width, height, size_bytes, default_variant, is_public, tags, blog_ref_count, created_at)
+       VALUES (?, ?, ?, NULL, 'web', ?, 'image/png', 'png', 100, 100, 1000, 'webp', 1, ?, 0, ?)`,
+    );
+
+    const baseTs = Date.parse("2026-01-01T00:00:00.000Z");
+    const expectedRare: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const id = `img_rare_${String(i).padStart(2, "0")}`;
+      expectedRare.push(id);
+      ins.run(
+        id,
+        admin.userId,
+        `${id}.png`,
+        crypto.createHash("sha256").update(id).digest("hex"),
+        JSON.stringify(["rare-tag", "works"]),
+        new Date(baseTs + i * 1000).toISOString(),
+      );
+    }
+    for (let i = 0; i < 50; i++) {
+      const id = `img_common_${String(i).padStart(2, "0")}`;
+      ins.run(
+        id,
+        admin.userId,
+        `${id}.png`,
+        crypto.createHash("sha256").update(id).digest("hex"),
+        JSON.stringify(["common"]),
+        new Date(baseTs + (100 + i) * 1000).toISOString(),
+      );
+    }
+
+    const found: string[] = [];
+    let cursor: string | null = null;
+    for (let p = 0; p < 5; p++) {
+      const url = cursor
+        ? `http://local/api/gallery?limit=5&tag=rare-tag&cursor=${encodeURIComponent(cursor)}`
+        : "http://local/api/gallery?limit=5&tag=rare-tag";
+      const res = await fixture.request(url);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { items: Array<{ id: string }>; nextCursor: string | null };
+      found.push(...body.items.map((x) => x.id));
+      cursor = body.nextCursor;
+      if (!cursor) break;
+    }
+
+    expect(found).toHaveLength(10);
+    expect([...new Set(found)].sort()).toEqual(expectedRare.sort());
+  });
+
+  it("P1-5 & P2 Regressions: malformed multipart/cursor/patch, admin self-disable & blogRefCount guard", async () => {
+    const fixture = await createFixture();
+    cleanups.push(fixture.cleanup);
+    const admin1 = seedUser(fixture, "admin", ["admin"]);
+    const admin2 = seedUser(fixture, "admin", ["admin"]);
+    const member = seedUser(fixture, "member", ["upload", "images:read", "images:delete"]);
+    const { bytes } = await makeColorPng("#445566");
+
+    // P1-5: Non-multipart body to /api/upload returns 400 (not 500)
+    const badMultipart = await fixture.request("http://local/api/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${member.raw}`, "content-type": "application/json" },
+      body: JSON.stringify({ hello: "world" }),
+    });
+    expect(badMultipart.status).toBe(400);
+
+    // P2-1: Malformed cursors return 400 VALIDATION_FAILED
+    expect((await fixture.request("http://local/api/gallery?cursor=!!!bad!!!")).status).toBe(400);
+    expect(
+      (
+        await fixture.request("http://local/api/images?cursor=zzzz", {
+          headers: { Authorization: `Bearer ${admin1.raw}` },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await fixture.request("http://local/api/audit-logs?cursor=not-iso|id1", {
+          headers: { Authorization: `Bearer ${admin1.raw}` },
+        })
+      ).status,
+    ).toBe(400);
+
+    // P2-2: PATCH strict validation & admin-only blogRefCount
+    const up = await uploadBytes(fixture, member.raw, bytes, "patchme.png");
+    const img = (await up.json()) as { id: string };
+
+    const memberRefPatch = await fixture.request(`http://local/api/images/${img.id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${member.raw}`, "content-type": "application/json" },
+      body: JSON.stringify({ blogRefCount: 5 }),
+    });
+    expect(memberRefPatch.status).toBe(403);
+
+    const badTypePatch = await fixture.request(`http://local/api/images/${img.id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${member.raw}`, "content-type": "application/json" },
+      body: JSON.stringify({ isPublic: "yes" }),
+    });
+    expect(badTypePatch.status).toBe(400);
+
+    // P2-3: Admin cannot disable self or another admin
+    const selfDisable = await fixture.request(`http://local/api/users/${admin1.userId}/disable`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin1.raw}` },
+    });
+    expect(selfDisable.status).toBe(403);
+
+    const peerAdminDisable = await fixture.request(`http://local/api/users/${admin2.userId}/disable`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin1.raw}` },
+    });
+    expect(peerAdminDisable.status).toBe(403);
   });
 });

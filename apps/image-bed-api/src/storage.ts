@@ -95,6 +95,8 @@ export class KeyedAsyncLock {
 
 export const isValidSha256Hex = (value: string) => SHA256_HEX_RE.test(value);
 
+export const isAllowedImageMime = (mime: string) => mime in MIME_TO_EXT;
+
 export function sanitizeDisplayName(input: string) {
   const trimmed = input.trim().replace(/[\\/<>:"|?*\u0000-\u001f]/g, "_");
   return trimmed.length > 0 ? trimmed.slice(0, 240) : "upload";
@@ -263,16 +265,25 @@ export async function verifyFilesExist(env: AppEnv, relativePaths: string[]): Pr
   }
 }
 
-export async function unlinkUnderRoot(env: AppEnv, relativePaths: string[]) {
+export async function unlinkUnderRoot(
+  env: AppEnv,
+  relativePaths: string[],
+  onWarn?: (rel: string, error: unknown) => void,
+): Promise<number> {
+  let removed = 0;
   await Promise.all(
     relativePaths.map(async (rel) => {
       try {
-        await rm(resolveUnderRoot(env.imageRoot, rel), { force: true });
-      } catch {
-        // Ignore invalid paths or missing files during fail-safe cleanup.
+        await rm(resolveUnderRoot(env.imageRoot, rel));
+        removed += 1;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+          onWarn?.(rel, error);
+        }
       }
     }),
   );
+  return removed;
 }
 
 async function writeContentAddressedFile(absPath: string, data: Buffer, createdAbsPaths: string[]) {

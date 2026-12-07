@@ -80,7 +80,7 @@ export function resolveAuthContext(
 }
 
 export const ensureScope = (ctx: AuthContext, scope: string) =>
-  ctx.user.role === "admin" || ctx.scopes.includes(scope) || ctx.scopes.includes("admin");
+  ctx.scopes.includes(scope) || ctx.scopes.includes("admin");
 
 export function parseScopes(raw: string): string[] {
   try {

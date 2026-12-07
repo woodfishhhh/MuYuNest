@@ -83,6 +83,7 @@ function onGalleryTagChange(tag: string) {
       v-else-if="bed.activeTab.value === 'images'"
       :deleting-ids="bed.deletingIds.value"
       :images="bed.images.value"
+      :is-admin="bed.isAdmin.value"
       :loading="bed.imageLoading.value"
       :next-cursor="bed.imageCursor.value"
       @copy="bed.copyText"

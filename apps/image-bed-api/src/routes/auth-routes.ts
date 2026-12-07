@@ -18,14 +18,15 @@ export function createAuthRoutes() {
   );
 
   routes.get("/api/me", requireAuth(), (c) => {
+    const auth = getAuth(c);
     const profile = c
       .get("repo")
       .get<MeResponse>(
         "SELECT id, email, display_name AS displayName, role, created_at AS createdAt, disabled_at AS disabledAt FROM users WHERE id = ? LIMIT 1",
-        getAuth(c).user.id,
+        auth.user.id,
       );
     return profile
-      ? c.json(profile)
+      ? c.json({ ...profile, scopes: auth.scopes })
       : jsonError(c, 401, "AUTH_INVALID_TOKEN", "Missing or invalid bearer token.");
   });
 

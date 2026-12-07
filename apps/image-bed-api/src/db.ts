@@ -55,13 +55,17 @@ async function runMigrations(db: Database.Database) {
     "INSERT INTO _migrations (id, applied_at) VALUES (?, datetime('now'))",
   );
 
+  const applyMigration = db.transaction((file: string, sql: string) => {
+    db.exec(sql);
+    markMigration.run(file);
+  });
+
   for (const file of files) {
     if (hasMigration.get(file)) {
       continue;
     }
 
     const sql = await readFile(path.join(migrationsDir, file), "utf8");
-    db.exec(sql);
-    markMigration.run(file);
+    applyMigration(file, sql);
   }
 }

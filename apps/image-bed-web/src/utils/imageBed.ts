@@ -58,9 +58,17 @@ export function buildMarkdownSnippet(alt: string, url: string) {
   return `![${alt}](${url})`;
 }
 
+function escapeHtmlAttr(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export function buildHtmlSnippet(alt: string, url: string) {
-  const safeAlt = alt.replace(/"/g, "&quot;");
-  return `<img src="${url}" alt="${safeAlt}" loading="lazy" />`;
+  return `<img src="${escapeHtmlAttr(url)}" alt="${escapeHtmlAttr(alt)}" loading="lazy" />`;
 }
 
 export function formatError(error: unknown) {

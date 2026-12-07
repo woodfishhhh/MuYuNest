@@ -53,27 +53,40 @@
 
 ---
 
-### I3：鉴权与只读公开画廊隔离闭合
+### I3：鉴权、最小权限 Scope 与跨租户秒传隔离闭合
 
-#### 安全边界设计
+#### 发现的反例与修复
+1. **无字节秒传预检跨租户私有/软删图窃取（Precheck Cross-Tenant Oracle Counterexample）**：
+   - 早期实现中 `POST /api/upload/precheck` 复用了全表 `hash` 检索且回退命中软删记录，也未校验 `sizeBytes <= maxUploadBytes` 与 MIME 白名单，导致其他成员仅凭 64 位 SHA-256 哈希即可复用、复活并公开他人私有软删图。
+   - **修复**：将模板检索拆分为两个严格边界：
+     - `POST /api/upload/precheck`（无图片字节）仅调用 `findPrecheckTemplate(hash, ownerUserId)`，SQL 强约束 `WHERE hash = ? AND deleted_at IS NULL AND (owner_user_id = ? OR is_public = 1)`，仅允许命中本人活跃图或已显式公开的活跃图，并二次核查 `sizeBytes <= env.maxUploadBytes` 与 MIME 白名单；
+     - 跨用户物理文件去重（`findUploadDedupTemplate`）**仅**在提交完整图片字节且通过 MIME/体积校验后的 `POST /api/upload` 路径执行。
+2. **管理员受限 Scope 令牌垂直提权（Admin Scope Short-Circuit Counterexample）**：
+   - 早期 `ensureScope` 存在 `ctx.user.role === "admin" || ...` 短路，且 `requireAuth("admin-only")` 未复核令牌是否持有 `"admin"` scope，导致 `role = "admin", scopes = ["upload"]` 的最小权限上传令牌可访问 `/api/users`、`/api/audit-logs` 并通过 `POST /api/tokens` 签发全权限 `["admin"]` 令牌。
+   - **修复**：`ensureScope` 严格只认令牌自身 scope（`ctx.scopes.includes(scope) || ctx.scopes.includes("admin")`）；`requireAuth("admin-only")`、`POST /api/tokens` 特权 scope 签发、跨用户资源管理与 `PATCH blogRefCount` 均同时要求 `role === "admin" && ensureScope(auth, "admin")`；`POST /api/users/:id/disable` 禁止管理员自禁用或禁用其他管理员。
+
+#### 只读公开画廊安全边界
 - 新增无鉴权只读接口 `GET /api/gallery` 严格执行两层隔离：
   1. **查询门禁**：SQL 固定约束 `WHERE is_public = 1 AND deleted_at IS NULL`；新上传图片默认 `is_public = 0`（私有），仅所有者或管理员通过鉴权接口显式公开。
   2. **安全字段投影（`PublicGalleryItem`）**：仅返回 `id`、`displayName`、`altText`、`width`、`height`、`sizeBytes`、`webpSizeBytes`、`defaultVariant`、`url`、`thumbnailUrl`、`tags`、`blogRefCount`、`createdAt`；绝不包含 `ownerUserId`、`relativePath`、`hash`、`deletedAt`、`tokenId`、`email`、`ip` 等任何管理或内部存储字段。
-- **鉴权门禁零放宽**：所有管理读/写接口（`/api/me`、`/api/images*`、`/api/upload`、`/api/upload/precheck`、`/api/tokens*`、`/api/invites*`、`/api/users*`、`/api/audit-logs`）均经 Hono `requireAuth(scope?)` 中间件强制校验 Bearer Token、未吊销、未过期、用户未禁用、Scope 与所有权。
+- **鉴权门禁零放宽**：所有管理读/写接口（`/api/me`、`/api/images*`、`/api/upload`、`/api/upload/precheck`、`/api/tokens*`、`/api/invites*`、`/api/users*`、`/api/audit-logs`）均经 Hono `requireAuth(scope?)` 中间件强制校验 Bearer Token、未吊销、未过期、用户未禁用、令牌自身 Scope 与所有权。
 
 ---
 
-### I4：确定性游标分页、邀请原子扣减与热路径索引
+### I4：确定性游标分页、标签 SQL 下推、原子迁移与热路径索引
 
 #### 发现的反例
-1. **同毫秒分页跳行**：旧 `GET /api/images` 与 `GET /api/audit-logs` 仅按 `created_at < ?` 翻页。若多张图片在同一毫秒（相同 ISO 时间戳）内并发入库且跨越页边界，后续翻页会永久跳过同毫秒内的其余记录。
-2. **全表扫描与 N+1 查询**：
+1. **同毫秒分页跳行 & 畸形游标静默吞错**：旧版仅按 `created_at < ?` 翻页导致同毫秒并发记录跨页丢失；非法游标字符串会静默返回空集或首页。
+2. **公开画廊按标签筛选窗口截断**：若先取有限窗口再在 JS 内存按标签过滤，较早的匹配标签记录会被永久截断遗漏。
+3. **非原子数据库迁移**：SQLite 不支持 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`，未包裹事务的迁移一旦中途失败会永久阻塞后续启动。
+4. **全表扫描与 N+1 查询**：
    - `images(hash)` 与 `image_variants(relative_path)` 缺少索引，秒传去重与引用计数随数据量线性退化；
    - `GET /api/images` 对每条图片单独执行一次 `image_variants` 查询（1+24 次 SQL）；
    - `resolveAuthContext` 每次请求同步执行 `UPDATE tokens SET last_used_at` 写盘。
 
 #### 修复方案
-- 迁移 `0002_indexes_and_gallery.sql` 补齐 `idx_images_hash_deleted`、`idx_variants_relative_path`、`idx_images_public_created`、`idx_images_deleted_created_id`、`idx_images_owner_deleted_created_id`、`idx_audit_logs_created_id`、`idx_tokens_user_created`。
-- 游标升级为复合键 `createdAt|id` 并使用 SQLite 行值比较 `(created_at, id) < (?, ?)`（兼容旧纯时间戳游标），经 17 条同毫秒记录测试验证零跳页、零重复。
+- 迁移 `0002_indexes_and_gallery.sql` 补齐 `idx_images_hash_deleted`、`idx_variants_relative_path`、`idx_images_public_created`、`idx_images_deleted_created_id`、`idx_images_owner_deleted_created_id`、`idx_audit_logs_created_id`、`idx_tokens_user_created`，且 `runMigrations` 将每条迁移的 `db.exec(sql)` 与 `_migrations` 记录包在单个 `db.transaction` 中原子提交。
+- 游标升级为复合键 `createdAt|id` 并使用 SQLite 行值比较 `(created_at, id) < (?, ?)`（兼容旧纯时间戳游标），严格校验 ISO 时间戳合法性（畸形游标返回 `400 VALIDATION_FAILED`）。
+- 公开画廊标签筛选通过 `EXISTS (SELECT 1 FROM json_each(images.tags) WHERE value = ?)` 下推至 SQL，经 50+10 跨页测试验证零漏行、零截断。
 - 变体加载改为单条预编译 `json_each(?)` 批量查询消除 N+1；`last_used_at` 按 `token_id` 60 秒节流更新（首次使用立即落盘，吊销与禁用检查仍实时直查数据库，零一致性格降）。
 - 邀请注册改用条件原子更新 `UPDATE invites SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses` 并校验 `changes === 1`，保证并发注册下 `used_count <= max_uses` 严格成立。
