@@ -1,5 +1,6 @@
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import Database from "better-sqlite3";
 
@@ -14,6 +15,11 @@ export async function createDatabaseContext(env: AppEnv): Promise<DatabaseContex
   await mkdir(path.dirname(env.sqlitePath), { recursive: true });
   const db = new Database(env.sqlitePath);
   db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = NORMAL");
+  db.pragma("mmap_size = 268435456");
+  db.pragma("temp_store = MEMORY");
+  db.pragma("cache_size = -16000");
+  db.pragma("busy_timeout = 5000");
   db.pragma("foreign_keys = ON");
 
   await runMigrations(db);
@@ -24,6 +30,16 @@ export async function createDatabaseContext(env: AppEnv): Promise<DatabaseContex
   };
 }
 
+async function resolveMigrationsDir() {
+  const cwdDir = path.resolve(process.cwd(), "migrations");
+  try {
+    await access(cwdDir);
+    return cwdDir;
+  } catch {
+    return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations");
+  }
+}
+
 async function runMigrations(db: Database.Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
@@ -32,7 +48,7 @@ async function runMigrations(db: Database.Database) {
     );
   `);
 
-  const migrationsDir = path.resolve(process.cwd(), "migrations");
+  const migrationsDir = await resolveMigrationsDir();
   const files = (await readdir(migrationsDir)).filter((name) => name.endsWith(".sql")).sort();
   const hasMigration = db.prepare("SELECT 1 FROM _migrations WHERE id = ?").pluck();
   const markMigration = db.prepare(

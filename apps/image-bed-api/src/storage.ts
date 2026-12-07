@@ -1,14 +1,24 @@
 import crypto from "node:crypto";
-import { link, mkdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { buildMarkdownImage, buildPublicImageUrl, type ImageVariantKind } from "@woodfish-nest/shared";
+import {
+  buildMarkdownImage,
+  buildPublicImageUrl,
+  type ImageVariantKind,
+} from "@woodfish-nest/shared";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
 
 import type { AppEnv } from "./env.js";
 
-const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const MIME_TO_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 export interface StoredImageVariant {
   kind: ImageVariantKind;
@@ -31,16 +41,12 @@ export interface StoredImageResult {
   url: string;
   originalUrl: string;
   thumbnailUrl: string | null;
+  webpSizeBytes: number | null;
   markdown: string;
   createdAt: string;
   defaultVariant: "webp" | "original";
   originalExt: string;
   variants: StoredImageVariant[];
-}
-
-export interface UploadableFile {
-  file: File;
-  displayName?: string;
 }
 
 export interface PreparedUpload {
@@ -87,24 +93,27 @@ export class KeyedAsyncLock {
   }
 }
 
-export async function prepareUploadedFile(input: UploadableFile): Promise<PreparedUpload> {
-  const { file } = input;
-  const displayName = sanitizeDisplayName(input.displayName || file.name || "upload");
-  const rawBytes = Buffer.from(await file.arrayBuffer());
-  const detectedMime = detectMime(rawBytes);
-  if (!detectedMime || !ALLOWED_MIME.has(detectedMime)) {
-    throw new Error("UPLOAD_UNSUPPORTED_TYPE");
-  }
+export const isValidSha256Hex = (value: string) => SHA256_HEX_RE.test(value);
 
-  if (detectedMime === "image/svg+xml") {
+export function sanitizeDisplayName(input: string) {
+  const trimmed = input.trim().replace(/[\\/<>:"|?*\u0000-\u001f]/g, "_");
+  return trimmed.length > 0 ? trimmed.slice(0, 240) : "upload";
+}
+
+export async function prepareUploadedFile(input: {
+  file: File;
+  displayName?: string;
+}): Promise<PreparedUpload> {
+  const displayName = sanitizeDisplayName(input.displayName || input.file.name || "upload");
+  const rawBytes = Buffer.from(await input.file.arrayBuffer());
+  const detectedMime = detectMime(rawBytes);
+  if (!detectedMime || !(detectedMime in MIME_TO_EXT)) {
     throw new Error("UPLOAD_UNSUPPORTED_TYPE");
   }
 
   const metadata = await sharp(rawBytes, { animated: detectedMime === "image/gif" }).metadata();
   const hash = crypto.createHash("sha256").update(rawBytes).digest("hex");
   const now = new Date();
-  const year = String(now.getUTCFullYear());
-  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
 
   return {
     displayName,
@@ -112,9 +121,9 @@ export async function prepareUploadedFile(input: UploadableFile): Promise<Prepar
     detectedMime,
     hash,
     now,
-    year,
-    month,
-    contentKey: `${year}/${month}/${hash}`,
+    year: String(now.getUTCFullYear()),
+    month: String(now.getUTCMonth() + 1).padStart(2, "0"),
+    contentKey: hash,
     width: metadata.width ?? 0,
     height: metadata.height ?? 0,
   };
@@ -122,76 +131,101 @@ export async function prepareUploadedFile(input: UploadableFile): Promise<Prepar
 
 export async function storeUploadedFile(
   env: AppEnv,
-  input: UploadableFile | PreparedUpload,
+  input: { file: File; displayName?: string } | PreparedUpload,
 ): Promise<StoredImageResult> {
   const prepared = "contentKey" in input ? input : await prepareUploadedFile(input);
   const { displayName, rawBytes, detectedMime, hash, now, year, month, width, height } = prepared;
   const id = `img_${nanoid(12)}`;
   const createdAt = now.toISOString();
-
   const createdAbsPaths: string[] = [];
-  const originalExt = mimeToExt(detectedMime);
-  const originalRelativePath = path.join("original", year, month, `${hash}.${originalExt}`).replace(/\\/g, "/");
-  const originalAbsPath = resolveUnderRoot(env.imageRoot, originalRelativePath);
-  await writeContentAddressedFile(originalAbsPath, rawBytes, createdAbsPaths);
+  const originalExt = MIME_TO_EXT[detectedMime] ?? "bin";
+  const originalRel = `original/${year}/${month}/${hash}.${originalExt}`;
+  const originalUrl = buildPublicImageUrl(env.publicBaseUrl, originalRel);
 
-  const variants: StoredImageVariant[] = [];
-  const originalUrl = buildPublicImageUrl(env.publicBaseUrl, originalRelativePath);
-  variants.push({
-    kind: "original",
-    mime: detectedMime,
-    relativePath: originalRelativePath,
-    publicUrl: originalUrl,
-    width: width || null,
-    height: height || null,
-    sizeBytes: rawBytes.byteLength,
-  });
+  const variants: StoredImageVariant[] = [
+    {
+      kind: "original",
+      mime: detectedMime,
+      relativePath: originalRel,
+      publicUrl: originalUrl,
+      width: width || null,
+      height: height || null,
+      sizeBytes: rawBytes.byteLength,
+    },
+  ];
 
   let defaultVariant: "webp" | "original" = "original";
   let url = originalUrl;
   let thumbnailUrl: string | null = null;
+  let webpSizeBytes: number | null = null;
 
   try {
-    if (detectedMime !== "image/gif") {
-      const webpBuffer = await sharp(rawBytes).webp({ quality: env.webpQuality }).toBuffer();
-      const webpRelativePath = path.join("webp", year, month, `${hash}.webp`).replace(/\\/g, "/");
-      const webpAbsPath = resolveUnderRoot(env.imageRoot, webpRelativePath);
-      await writeContentAddressedFile(webpAbsPath, webpBuffer, createdAbsPaths);
+    if (detectedMime === "image/gif") {
+      await writeContentAddressedFile(
+        resolveUnderRoot(env.imageRoot, originalRel),
+        rawBytes,
+        createdAbsPaths,
+      );
+    } else {
+      const pipeline = sharp(rawBytes);
+      const webpOpts = { quality: env.webpQuality, effort: 3 };
+      const [webpOut, thumbOut] = await Promise.all([
+        pipeline.clone().webp(webpOpts).toBuffer({ resolveWithObject: true }),
+        pipeline
+          .clone()
+          .resize({ width: 640, withoutEnlargement: true })
+          .webp(webpOpts)
+          .toBuffer({ resolveWithObject: true }),
+      ]);
 
-      const webpMeta = await sharp(webpBuffer).metadata();
-      const webpUrl = buildPublicImageUrl(env.publicBaseUrl, webpRelativePath);
-      variants.push({
-        kind: "webp",
-        mime: "image/webp",
-        relativePath: webpRelativePath,
-        publicUrl: webpUrl,
-        width: webpMeta.width ?? width ?? null,
-        height: webpMeta.height ?? height ?? null,
-        sizeBytes: webpBuffer.byteLength,
-      });
+      const webpRel = `webp/${year}/${month}/${hash}.webp`;
+      const thumbRel = `thumbs/${year}/${month}/${hash}.webp`;
+      await Promise.all([
+        writeContentAddressedFile(
+          resolveUnderRoot(env.imageRoot, originalRel),
+          rawBytes,
+          createdAbsPaths,
+        ),
+        writeContentAddressedFile(
+          resolveUnderRoot(env.imageRoot, webpRel),
+          webpOut.data,
+          createdAbsPaths,
+        ),
+        writeContentAddressedFile(
+          resolveUnderRoot(env.imageRoot, thumbRel),
+          thumbOut.data,
+          createdAbsPaths,
+        ),
+      ]);
 
-      const thumbBuffer = await sharp(webpBuffer).resize({ width: 640, withoutEnlargement: true }).toBuffer();
-      const thumbRelativePath = path.join("thumbs", year, month, `${hash}.webp`).replace(/\\/g, "/");
-      const thumbAbsPath = resolveUnderRoot(env.imageRoot, thumbRelativePath);
-      await writeContentAddressedFile(thumbAbsPath, thumbBuffer, createdAbsPaths);
-      const thumbMeta = await sharp(thumbBuffer).metadata();
-      const thumbUrl = buildPublicImageUrl(env.publicBaseUrl, thumbRelativePath);
-      thumbnailUrl = thumbUrl;
-      variants.push({
-        kind: "thumb",
-        mime: "image/webp",
-        relativePath: thumbRelativePath,
-        publicUrl: thumbUrl,
-        width: thumbMeta.width ?? null,
-        height: thumbMeta.height ?? null,
-        sizeBytes: thumbBuffer.byteLength,
-      });
-
+      url = buildPublicImageUrl(env.publicBaseUrl, webpRel);
+      thumbnailUrl = buildPublicImageUrl(env.publicBaseUrl, thumbRel);
+      webpSizeBytes = webpOut.info.size;
       defaultVariant = "webp";
-      url = webpUrl;
+
+      variants.push(
+        {
+          kind: "webp",
+          mime: "image/webp",
+          relativePath: webpRel,
+          publicUrl: url,
+          width: webpOut.info.width || width || null,
+          height: webpOut.info.height || height || null,
+          sizeBytes: webpOut.info.size,
+        },
+        {
+          kind: "thumb",
+          mime: "image/webp",
+          relativePath: thumbRel,
+          publicUrl: thumbnailUrl,
+          width: thumbOut.info.width || null,
+          height: thumbOut.info.height || null,
+          sizeBytes: thumbOut.info.size,
+        },
+      );
     }
   } catch (error) {
-    await removeCreatedFiles(createdAbsPaths);
+    await Promise.all(createdAbsPaths.map((absPath) => rm(absPath, { force: true })));
     throw error;
   }
 
@@ -206,6 +240,7 @@ export async function storeUploadedFile(
     url,
     originalUrl,
     thumbnailUrl,
+    webpSizeBytes,
     markdown: buildMarkdownImage(url, displayName),
     createdAt,
     defaultVariant,
@@ -214,21 +249,41 @@ export async function storeUploadedFile(
   };
 }
 
-export function sanitizeDisplayName(input: string) {
-  const trimmed = input.trim().replace(/[\\/<>:"|?*\u0000-\u001F]/g, "_");
-  return trimmed.length > 0 ? trimmed.slice(0, 240) : "upload";
+export async function verifyFilesExist(env: AppEnv, relativePaths: string[]): Promise<boolean> {
+  if (relativePaths.length === 0) {
+    return false;
+  }
+  try {
+    const results = await Promise.all(
+      relativePaths.map(async (rel) => (await stat(resolveUnderRoot(env.imageRoot, rel))).isFile()),
+    );
+    return results.every(Boolean);
+  } catch {
+    return false;
+  }
+}
+
+export async function unlinkUnderRoot(env: AppEnv, relativePaths: string[]) {
+  await Promise.all(
+    relativePaths.map(async (rel) => {
+      try {
+        await rm(resolveUnderRoot(env.imageRoot, rel), { force: true });
+      } catch {
+        // Ignore invalid paths or missing files during fail-safe cleanup.
+      }
+    }),
+  );
 }
 
 async function writeContentAddressedFile(absPath: string, data: Buffer, createdAbsPaths: string[]) {
   await mkdir(path.dirname(absPath), { recursive: true });
   const tmpPath = `${absPath}.tmp-${process.pid}-${nanoid(8)}`;
-  let linkedOrCreated = false;
-
+  let created = false;
   try {
     await writeFile(tmpPath, data);
     try {
       await link(tmpPath, absPath);
-      linkedOrCreated = true;
+      created = true;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
       if (code === "EEXIST") {
@@ -237,7 +292,7 @@ async function writeContentAddressedFile(absPath: string, data: Buffer, createdA
       if (code === "EPERM" || code === "ENOTSUP" || code === "EXDEV" || code === "EACCES") {
         try {
           await writeFile(absPath, data, { flag: "wx" });
-          linkedOrCreated = true;
+          created = true;
         } catch (fallbackError) {
           if ((fallbackError as NodeJS.ErrnoException | undefined)?.code === "EEXIST") {
             return;
@@ -251,57 +306,85 @@ async function writeContentAddressedFile(absPath: string, data: Buffer, createdA
   } finally {
     await rm(tmpPath, { force: true });
   }
-
-  if (linkedOrCreated) {
+  if (created) {
     createdAbsPaths.push(absPath);
   }
 }
 
-async function removeCreatedFiles(absPaths: string[]) {
-  await Promise.all(absPaths.map((absPath) => rm(absPath, { force: true })));
+function isUnsafeSyntax(candidate: string) {
+  return (
+    candidate.length === 0 ||
+    /[\u0000-\u001f]/.test(candidate) ||
+    candidate.startsWith("/") ||
+    candidate.startsWith("\\") ||
+    candidate.includes(":") ||
+    path.isAbsolute(candidate) ||
+    path.win32.isAbsolute(candidate) ||
+    path.posix.isAbsolute(candidate) ||
+    candidate.split(/[\\/]+/).some((seg) => seg === "." || seg === "..")
+  );
+}
+
+function tryDecode(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 export function resolveUnderRoot(root: string, relativePath: string) {
-  const finalPath = path.resolve(root, relativePath);
+  if (typeof relativePath !== "string" || relativePath.trim().length === 0) {
+    throw new Error("UPLOAD_INVALID_PATH");
+  }
+  const once = tryDecode(relativePath);
+  const twice = tryDecode(once);
+  if (isUnsafeSyntax(relativePath) || isUnsafeSyntax(once) || isUnsafeSyntax(twice)) {
+    throw new Error("UPLOAD_INVALID_PATH");
+  }
+
   const normalizedRoot = path.resolve(root);
-  const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : `${normalizedRoot}${path.sep}`;
-  if (!finalPath.startsWith(prefix)) {
+  const finalPath = path.resolve(normalizedRoot, relativePath);
+  const rel = path.relative(normalizedRoot, finalPath);
+  const prefix = normalizedRoot.endsWith(path.sep)
+    ? normalizedRoot
+    : `${normalizedRoot}${path.sep}`;
+
+  if (
+    rel.length === 0 ||
+    rel === "." ||
+    path.isAbsolute(rel) ||
+    rel.split(/[\\/]+/).some((seg) => seg === "" || seg === "." || seg === "..") ||
+    !finalPath.startsWith(prefix) ||
+    (process.platform === "win32" && !finalPath.toLowerCase().startsWith(prefix.toLowerCase()))
+  ) {
     throw new Error("UPLOAD_INVALID_PATH");
   }
   return finalPath;
 }
 
-function mimeToExt(mime: string) {
-  switch (mime) {
-    case "image/png":
-      return "png";
-    case "image/jpeg":
-      return "jpg";
-    case "image/webp":
-      return "webp";
-    case "image/gif":
-      return "gif";
-    default:
-      return "bin";
-  }
-}
-
-function detectMime(buffer: Buffer): string | null {
-  if (buffer.length < 12) {
+function detectMime(buf: Buffer): string | null {
+  if (buf.length < 12) {
     return null;
   }
-
-  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
     return "image/png";
   }
-  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     return "image/jpeg";
   }
-  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") {
+  if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
     return "image/webp";
   }
-  if (buffer.subarray(0, 6).toString("ascii") === "GIF87a" || buffer.subarray(0, 6).toString("ascii") === "GIF89a") {
-    return "image/gif";
-  }
-  return null;
+  const gif = buf.toString("ascii", 0, 6);
+  return gif === "GIF87a" || gif === "GIF89a" ? "image/gif" : null;
 }

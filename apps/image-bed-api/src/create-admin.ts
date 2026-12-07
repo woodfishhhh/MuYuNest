@@ -20,7 +20,9 @@ async function main() {
   const db = dbContext.db;
 
   const existingAdmin = db
-    .prepare("SELECT id, display_name FROM users WHERE role = 'admin' AND disabled_at IS NULL LIMIT 1")
+    .prepare(
+      "SELECT id, display_name FROM users WHERE role = 'admin' AND disabled_at IS NULL LIMIT 1",
+    )
     .get() as { id: string; display_name: string } | undefined;
   if (existingAdmin) {
     console.log(`Admin already exists: ${existingAdmin.id} (${existingAdmin.display_name})`);
@@ -51,7 +53,14 @@ async function main() {
         INSERT INTO tokens (id, user_id, name, token_hash, scopes, created_at, last_used_at, expires_at, revoked_at)
         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
       `,
-    ).run(tokenId, userId, "admin-bootstrap", hashToken(rawToken, env.tokenSecret), JSON.stringify(["admin"]), now);
+    ).run(
+      tokenId,
+      userId,
+      "admin-bootstrap",
+      hashToken(rawToken, env.tokenSecret),
+      JSON.stringify(["admin"]),
+      now,
+    );
     console.log(`Bootstrap admin token (show once): ${rawToken}`);
   }
 

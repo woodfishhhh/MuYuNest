@@ -1,355 +1,218 @@
 <script setup lang="ts">
-import { shallowRef, useTemplateRef } from "vue";
-import type { UploadItem } from "../composables/useImageBedAdmin";
-import { formatBytes } from "../utils/imageBed";
-import Icon from "./Icon.vue";
+import { computed, shallowRef, useTemplateRef } from "vue";
+import type { UploadQueueItem } from "../composables/useImageBed";
+import { formatBytes, formatSavings } from "../utils/imageBed";
 
-defineProps<{
-  stats: {
-    done: number;
-    failed: number;
-    total: number;
-    uploading: number;
-  };
-  uploadQueue: UploadItem[];
+const props = defineProps<{
+  options: { isPublic: boolean; tagsText: string };
+  queue: UploadQueueItem[];
 }>();
 
 const emit = defineEmits<{
   copy: [text: string];
-  retry: [item: UploadItem];
+  retry: [item: UploadQueueItem];
   uploadFiles: [files: File[]];
 }>();
 
-const uploadInput = useTemplateRef<HTMLInputElement>("uploadInput");
+const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
 const dragActive = shallowRef(false);
 
-function emitFiles(files: FileList | null | undefined) {
-  if (!files || files.length === 0) {
-    return;
+const summary = computed(() => {
+  let done = 0;
+  let instant = 0;
+  let origTotal = 0;
+  let webpTotal = 0;
+  for (const item of props.queue) {
+    if (item.status === "done") {
+      done += 1;
+      if (item.instant) instant += 1;
+      if (item.webpBytes) {
+        origTotal += item.originalBytes;
+        webpTotal += item.webpBytes;
+      }
+    }
   }
-  emit("uploadFiles", Array.from(files));
-  if (uploadInput.value) {
-    uploadInput.value.value = "";
-  }
+  return { done, instant, total: props.queue.length, saved: formatSavings(origTotal, webpTotal) };
+});
+
+function pickFiles(list: FileList | null | undefined) {
+  if (!list || list.length === 0) return;
+  emit("uploadFiles", Array.from(list));
+  if (fileInput.value) fileInput.value.value = "";
 }
 
 function onDrop(event: DragEvent) {
   event.preventDefault();
   dragActive.value = false;
-  emitFiles(event.dataTransfer?.files);
+  pickFiles(event.dataTransfer?.files);
 }
 
-function statusLabel(status: UploadItem["status"]) {
-  const map: Record<string, string> = {
-    pending: "等待中",
-    uploading: "上传中",
-    done: "已完成",
-    failed: "失败",
-  };
-  return map[status] ?? status;
+function statusText(item: UploadQueueItem) {
+  if (item.status === "hashing") return "计算 SHA-256 预检中...";
+  if (item.status === "uploading") return "WebP 压缩上传中...";
+  if (item.status === "done") return item.instant ? "⚡ 0ms 秒传复用" : "上传完成";
+  if (item.status === "failed") return "上传失败";
+  return "等待入队";
 }
 </script>
 
 <template>
-  <section class="panel upload-panel" aria-labelledby="upload-title">
-    <div class="panel__header">
+  <section class="panel" aria-labelledby="upload-title">
+    <div class="panel__head">
       <div>
-        <p class="panel__kicker">上传</p>
-        <h2 id="upload-title">上传图片</h2>
+        <h2 id="upload-title">极速上传与压缩队列</h2>
+        <p class="panel__sub">
+          支持随时按 Ctrl+V 粘贴截图自动并发上传 · 客户端 SHA-256 预检 0ms 秒传去重
+        </p>
       </div>
-      <dl class="metric-row" aria-label="上传队列概览">
-        <div>
-          <dt>总计</dt>
-          <dd>{{ stats.total }}</dd>
-        </div>
-        <div>
-          <dt>完成</dt>
-          <dd>{{ stats.done }}</dd>
-        </div>
-        <div>
-          <dt>失败</dt>
-          <dd>{{ stats.failed }}</dd>
-        </div>
-      </dl>
+      <div class="toolbar">
+        <span class="badge badge--accent">队列 {{ summary.done }}/{{ summary.total }}</span>
+        <span v-if="summary.instant > 0" class="badge badge--success"
+          >⚡ 秒传 {{ summary.instant }}</span
+        >
+        <span v-if="summary.saved" class="badge badge--success">WebP 累计 {{ summary.saved }}</span>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <label class="badge" style="cursor: pointer; padding: 6px 12px">
+        <input v-model="options.isPublic" type="checkbox" />
+        公开展示到只读精选画廊
+      </label>
+      <input
+        v-model="options.tagsText"
+        type="text"
+        placeholder="标签（逗号分隔，例如: works, blog, screenshot）"
+        style="max-width: 360px"
+      />
     </div>
 
     <div
       class="dropzone"
-      :class="{ drag: dragActive }"
+      :class="{ active: dragActive }"
       @dragenter.prevent="dragActive = true"
       @dragover.prevent="dragActive = true"
       @dragleave="dragActive = false"
       @drop="onDrop"
     >
-      <div class="dropzone__content">
-        <Icon name="uploadCloud" :size="40" class="dropzone__icon" />
-        <strong>拖拽图片到此处</strong>
-        <span>支持 PNG、JPEG、WebP 和 GIF 格式</span>
+      <div>
+        <strong>拖拽多图到此处，或直接按 Ctrl+V 粘贴剪贴板图片</strong>
+        <p class="panel__sub">支持 PNG / JPEG / WebP / GIF · 自动生成 WebP 主图与 640px 缩略图</p>
       </div>
-      <label class="file-picker">
-        <Icon name="file" :size="14" />
-        选择文件
-        <input ref="uploadInput" type="file" multiple accept="image/*" @change="emitFiles(uploadInput?.files)" />
+      <label class="primary-picker">
+        选择图片
+        <input
+          ref="fileInput"
+          type="file"
+          multiple
+          accept="image/*"
+          @change="pickFiles(fileInput?.files)"
+        />
       </label>
     </div>
 
-    <ol v-if="uploadQueue.length > 0" class="upload-list" aria-label="上传队列">
-      <li
-        v-for="item in uploadQueue"
-        :key="item.id"
-        class="upload-list__item"
-        :class="item.status"
-      >
-        <div class="upload-list__main">
-          <div class="upload-list__top">
-            <Icon :name="item.status === 'pending' ? 'clock' : item.status === 'uploading' ? 'spinner' : item.status === 'done' ? 'check' : 'errorCircle'" :size="14" :spin="item.status === 'uploading'" class="upload-list__status-icon" />
-            <span class="upload-list__name">{{ item.name }}</span>
+    <ol v-if="queue.length > 0" class="record-list" aria-label="上传队列">
+      <li v-for="item in queue" :key="item.id" class="record-item">
+        <div class="queue-info">
+          <div class="toolbar">
+            <strong>{{ item.name }}</strong>
+            <span
+              class="badge"
+              :class="{
+                'badge--success': item.status === 'done',
+                'badge--warn': item.status === 'hashing' || item.status === 'uploading',
+              }"
+            >
+              {{ statusText(item) }}
+            </span>
           </div>
-          <span class="upload-list__meta">{{ formatBytes(item.sizeBytes) }} · {{ statusLabel(item.status) }}</span>
-          <span v-if="item.error" class="upload-list__error">{{ item.error }}</span>
+          <div class="photo-card__meta">
+            <span>原图 {{ formatBytes(item.originalBytes) }}</span>
+            <template v-if="item.webpBytes">
+              <span>→ WebP {{ formatBytes(item.webpBytes) }}</span>
+              <span
+                v-if="formatSavings(item.originalBytes, item.webpBytes)"
+                class="badge badge--success"
+              >
+                {{ formatSavings(item.originalBytes, item.webpBytes) }}
+              </span>
+            </template>
+            <span v-if="item.error" style="color: var(--danger)">{{ item.error }}</span>
+          </div>
         </div>
-        <div class="upload-list__actions">
-          <button v-if="item.url" type="button" @click="emit('copy', item.url)">
-            <Icon name="copy" :size="12" />
-            链接
+
+        <div class="toolbar">
+          <button v-if="item.url" class="primary" type="button" @click="emit('copy', item.url)">
+            直链
           </button>
           <button v-if="item.markdown" type="button" @click="emit('copy', item.markdown)">
-            <Icon name="markdown" :size="12" />
             Markdown
           </button>
+          <button v-if="item.html" type="button" @click="emit('copy', item.html)">HTML</button>
           <button v-if="item.originalUrl" type="button" @click="emit('copy', item.originalUrl)">
-            <Icon name="image" :size="12" />
             原图
           </button>
-          <button v-if="item.status === 'failed'" type="button" @click="emit('retry', item)" class="retry-btn">
-            <Icon name="retry" :size="12" />
+          <button
+            v-if="item.status === 'failed'"
+            class="danger"
+            type="button"
+            @click="emit('retry', item)"
+          >
             重试
           </button>
         </div>
       </li>
     </ol>
 
-    <p v-else class="empty-state">
-      <Icon name="uploadCloud" :size="32" style="opacity:0.3;margin-bottom:8px" />
-      <br/>
-      拖拽图片到上方区域，或点击按钮选择文件
-    </p>
+    <div v-else class="empty">队列为空 — 截图后直接按 Ctrl+V 即可秒传并自动对比 WebP 压缩体积</div>
   </section>
 </template>
 
 <style scoped>
-.upload-panel {
-  gap: 20px;
-}
-
 .dropzone {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 20px;
-  align-items: center;
-  min-height: 180px;
-  padding: 28px;
-  border: 2px dashed var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-muted);
-  transition: all 180ms ease;
-}
-
-.dropzone.drag {
-  border-color: var(--muted);
-  background: var(--surface);
-}
-
-.dropzone__content {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 28px 24px;
+  border: 2px dashed var(--line-hover);
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.56);
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
 }
 
-.dropzone__icon {
-  color: var(--muted);
-  margin-bottom: 4px;
-  transition: color 180ms ease;
+.dropzone.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-.dropzone.drag .dropzone__icon {
-  color: var(--accent);
-}
-
-.dropzone strong,
-.dropzone span {
-  display: block;
-}
-
-.dropzone strong {
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.dropzone span {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.file-picker {
+.primary-picker {
   position: relative;
   display: inline-flex;
-  gap: 8px;
   align-items: center;
-  justify-content: center;
   min-height: 40px;
   padding: 0 18px;
   border-radius: var(--radius-sm);
-  background: var(--ink);
-  color: #fff;
-  cursor: pointer;
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #04131f;
+  font-weight: 700;
   font-size: 13px;
-  font-weight: 600;
-  transition: all 120ms ease;
-  flex-shrink: 0;
+  cursor: pointer;
 }
 
-.file-picker:hover {
-  background: #1f2937;
-}
-
-.file-picker input {
+.primary-picker input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
   opacity: 0;
-  pointer-events: none;
+  cursor: pointer;
 }
 
-.upload-list {
+.queue-info {
   display: grid;
   gap: 6px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.upload-list__item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: center;
-  padding: 12px 14px;
-  border: 1px solid var(--line-light);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  transition: border-color 120ms ease;
-}
-
-.upload-list__item:hover {
-}
-
-.upload-list__item.done {
-  border-left: 3px solid var(--success);
-}
-
-.upload-list__item.failed {
-  border-left: 3px solid var(--danger);
-}
-
-.upload-list__item.uploading {
-  border-left: 3px solid #f59e0b;
-}
-
-.upload-list__top {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 2px;
-}
-
-.upload-list__status-icon {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.upload-list__item.done .upload-list__status-icon {
-  color: var(--success);
-}
-
-.upload-list__item.failed .upload-list__status-icon {
-  color: var(--danger);
-}
-
-.upload-list__item.uploading .upload-list__status-icon {
-  color: #f59e0b;
-}
-
-.upload-list__name,
-.upload-list__meta,
-.upload-list__error {
-  display: block;
-}
-
-.upload-list__name {
-  font-weight: 600;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.upload-list__meta {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.upload-list__error {
-  color: var(--danger);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.upload-list__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.upload-list__actions button {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  min-height: 28px;
-  padding: 4px 10px;
-  font-size: 12px;
-}
-
-.upload-list__actions button.retry-btn {
-  color: var(--danger);
-  border-color: rgba(190, 18, 60, 0.2);
-  background: var(--danger-bg);
-}
-
-.upload-list__actions button.retry-btn:hover {
-  background: #fecdd3;
-}
-
-@media (max-width: 720px) {
-  .dropzone {
-    grid-template-columns: 1fr;
-    place-items: center;
-    text-align: center;
-  }
-
-  .dropzone__content {
-    align-items: center;
-  }
-
-  .upload-list__item {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .upload-list__actions {
-    justify-content: flex-start;
-  }
+  min-width: 0;
 }
 </style>

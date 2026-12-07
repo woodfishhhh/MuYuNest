@@ -21,8 +21,7 @@ async function main() {
 
   const tx = db.transaction(() => {
     const existingAdmin = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get() as
-      | { id: string }
-      | undefined;
+      { id: string } | undefined;
     const finalUserId = existingAdmin?.id ?? userId;
     if (!existingAdmin) {
       db.prepare(

@@ -1,22 +1,39 @@
 import type { ImageRecord, ImageVariantKind } from "@woodfish-nest/shared";
 
-export function formatBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
+export function formatBytes(bytes: number | null | undefined) {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) {
     return "0 B";
   }
-
   const units = ["B", "KB", "MB", "GB"];
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / 1024 ** exponent;
-  return `${value >= 10 || exponent === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exponent]}`;
+  const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const val = bytes / 1024 ** exp;
+  return `${val >= 10 || exp === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[exp]}`;
 }
 
 export function formatDate(value: string | null) {
-  if (!value) {
-    return "-";
-  }
+  return value ? new Date(value).toLocaleString() : "-";
+}
 
-  return new Date(value).toLocaleString();
+export function formatSavings(originalBytes: number, webpBytes: number | null | undefined) {
+  if (!webpBytes || originalBytes <= 0 || webpBytes >= originalBytes) {
+    return null;
+  }
+  const pct = ((originalBytes - webpBytes) / originalBytes) * 100;
+  return `省 ${pct.toFixed(1)}%`;
+}
+
+export async function computeSha256Hex(file: File): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) {
+    return null;
+  }
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return null;
+  }
 }
 
 export function getImageVariant(image: ImageRecord, kind: ImageVariantKind) {
@@ -24,21 +41,28 @@ export function getImageVariant(image: ImageRecord, kind: ImageVariantKind) {
 }
 
 export function getImageDisplayUrl(image: ImageRecord) {
-  return getImageVariant(image, image.defaultVariant)?.publicUrl ?? image.variants[0]?.publicUrl ?? "";
+  return (
+    getImageVariant(image, image.defaultVariant)?.publicUrl ?? image.variants[0]?.publicUrl ?? ""
+  );
 }
 
 export function getImageThumbUrl(image: ImageRecord) {
   return getImageVariant(image, "thumb")?.publicUrl ?? getImageDisplayUrl(image);
 }
 
-export function getImageMarkdown(image: ImageRecord) {
-  return `![${image.altText || image.displayName}](${getImageDisplayUrl(image)})`;
+export function getImageWebpSize(image: ImageRecord) {
+  return getImageVariant(image, "webp")?.sizeBytes ?? null;
+}
+
+export function buildMarkdownSnippet(alt: string, url: string) {
+  return `![${alt}](${url})`;
+}
+
+export function buildHtmlSnippet(alt: string, url: string) {
+  const safeAlt = alt.replace(/"/g, "&quot;");
+  return `<img src="${url}" alt="${safeAlt}" loading="lazy" />`;
 }
 
 export function formatError(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return String(error);
+  return error instanceof Error ? error.message : String(error);
 }

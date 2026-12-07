@@ -30,6 +30,9 @@ export interface ImageRecord {
   createdAt: string;
   deletedAt: string | null;
   variants: ImageVariant[];
+  isPublic?: boolean;
+  tags?: string[];
+  blogRefCount?: number;
 }
 
 export interface UploadImageResponse {
@@ -50,6 +53,54 @@ export interface UploadImageResponse {
    * Consumers must not assume this is always WebP.
    */
   defaultVariant: "webp" | "original";
+  webpSizeBytes?: number | null;
+  instant?: boolean;
+  isPublic?: boolean;
+  tags?: string[];
+}
+
+export interface UploadPrecheckRequest {
+  hash: string;
+  displayName: string;
+  sizeBytes?: number;
+  source?: ImageSource;
+  altText?: string | null;
+  isPublic?: boolean;
+  tags?: string[];
+}
+
+export interface UploadPrecheckResponse {
+  matched: boolean;
+  image?: UploadImageResponse;
+}
+
+export interface UpdateImageRequest {
+  displayName?: string;
+  altText?: string | null;
+  isPublic?: boolean;
+  tags?: string[];
+  blogRefCount?: number;
+}
+
+export interface PublicGalleryItem {
+  id: ImageId;
+  displayName: string;
+  altText: string | null;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  webpSizeBytes: number | null;
+  defaultVariant: ImageVariantKind;
+  url: string;
+  thumbnailUrl: string;
+  tags: string[];
+  blogRefCount: number;
+  createdAt: string;
+}
+
+export interface ListPublicGalleryResponse {
+  items: PublicGalleryItem[];
+  nextCursor: string | null;
 }
 
 export interface ListImagesResponse {

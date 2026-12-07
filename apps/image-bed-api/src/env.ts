@@ -11,7 +11,12 @@ const envSchema = z.object({
   TOKEN_SECRET: z.string().min(16),
   WEBP_QUALITY: z.coerce.number().int().min(1).max(100).default(82),
   SHARP_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(2),
-  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(10 * 60_000).default(60_000),
+  RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(10 * 60_000)
+    .default(60_000),
   RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(1).max(10_000).default(120),
   RATE_LIMIT_REGISTER_MAX: z.coerce.number().int().min(1).max(10_000).default(60),
 });

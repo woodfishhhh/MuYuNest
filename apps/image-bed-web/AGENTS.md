@@ -18,9 +18,18 @@ vitest run         # unit tests
 ```
 src/
 ├── main.ts           # Vue app entry
-├── App.vue           # Root component
-├── components/       # UI components (image grid, upload form, etc.)
-└── composables/      # useImages, useAuth, etc.
+├── styles.css        # Shared dark-studio design tokens & component styles
+├── App.vue           # Root shell (read-only public gallery default + authenticated workbench)
+├── components/
+│   ├── GalleryView.vue       # Read-only curated masonry gallery + lightbox
+│   ├── UploadPanel.vue       # Ctrl+V paste + SHA-256 0ms dedup + WebP savings queue
+│   ├── ImagesPanel.vue       # Admin gallery with search, health/tag filters & hard-delete dialog
+│   ├── AdminAccessPanel.vue  # Tokens, invites, users & audit logs
+│   └── AuthModal.vue         # Bearer token login & invite registration
+├── composables/
+│   └── useImageBed.ts        # Unified API, auth, cursor feeds, upload queue & global paste
+└── utils/
+    └── imageBed.ts           # SHA-256 Web Crypto helper, savings/size formatters & snippets
 ```
 
 ## Notes

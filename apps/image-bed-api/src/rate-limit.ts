@@ -19,7 +19,8 @@ export class InMemoryRateLimiter {
   private lastPruneAt = 0;
 
   constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
-    this.maxEntries = Number.isFinite(maxEntries) && maxEntries >= 1 ? Math.trunc(maxEntries) : DEFAULT_MAX_ENTRIES;
+    this.maxEntries =
+      Number.isFinite(maxEntries) && maxEntries >= 1 ? Math.trunc(maxEntries) : DEFAULT_MAX_ENTRIES;
   }
 
   public get size() {
@@ -61,7 +62,11 @@ export class InMemoryRateLimiter {
         count: 1,
         resetAt: now + rule.windowMs,
       });
-      return { allowed: true as const, remaining: Math.max(rule.max - 1, 0), resetAt: now + rule.windowMs };
+      return {
+        allowed: true as const,
+        remaining: Math.max(rule.max - 1, 0),
+        resetAt: now + rule.windowMs,
+      };
     }
 
     if (existing.count >= rule.max) {
@@ -74,6 +79,10 @@ export class InMemoryRateLimiter {
 
     existing.count += 1;
     this.buckets.set(key, existing);
-    return { allowed: true as const, remaining: Math.max(rule.max - existing.count, 0), resetAt: existing.resetAt };
+    return {
+      allowed: true as const,
+      remaining: Math.max(rule.max - existing.count, 0),
+      resetAt: existing.resetAt,
+    };
   }
 }

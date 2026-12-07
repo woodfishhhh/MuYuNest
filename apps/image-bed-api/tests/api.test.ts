@@ -113,10 +113,7 @@ function seedToken(
 
 async function makeImageBuffer(mime: "png" | "jpeg" | "webp" | "gif") {
   if (mime === "gif") {
-    return Buffer.from(
-      "R0lGODlhAQABAIABAAAAAP///yH5BAEAAAEALAAAAAABAAEAAAICRAEAOw==",
-      "base64",
-    );
+    return Buffer.from("R0lGODlhAQABAIABAAAAAP///yH5BAEAAAEALAAAAAABAAEAAAICRAEAOw==", "base64");
   }
 
   const base = sharp({
@@ -249,7 +246,9 @@ describe("image-bed-api", () => {
       const body = (await response.json()) as { url: string; markdown: string; id: string };
       expect(body.url).toContain("/o/webp/");
       expect(body.markdown).toContain(body.url);
-      const dbRow = fixture.db.prepare("SELECT id FROM images WHERE id = ?").get(body.id) as { id: string };
+      const dbRow = fixture.db.prepare("SELECT id FROM images WHERE id = ?").get(body.id) as {
+        id: string;
+      };
       expect(dbRow.id).toBe(body.id);
     }
 
@@ -260,7 +259,11 @@ describe("image-bed-api", () => {
       type: "image/gif",
     });
     expect(gifResp.status).toBe(201);
-    const gifBody = (await gifResp.json()) as { defaultVariant: string; originalUrl: string; url: string };
+    const gifBody = (await gifResp.json()) as {
+      defaultVariant: string;
+      originalUrl: string;
+      url: string;
+    };
     expect(gifBody.defaultVariant).toBe("original");
     expect(gifBody.url).toBe(gifBody.originalUrl);
   });
@@ -268,7 +271,10 @@ describe("image-bed-api", () => {
   it("lists, reads, and soft-deletes images with ownership checks", async () => {
     const fixture = await createFixture();
     cleanups.push(fixture.cleanup);
-    const owner = seedToken(fixture, { role: "member", scopes: ["upload", "images:read", "images:delete"] });
+    const owner = seedToken(fixture, {
+      role: "member",
+      scopes: ["upload", "images:read", "images:delete"],
+    });
     const outsider = seedToken(fixture, { role: "member", scopes: ["images:read"] });
 
     const png = await makeImageBuffer("png");
@@ -371,15 +377,20 @@ describe("image-bed-api", () => {
       },
     });
     expect(listResp.status).toBe(200);
-    const listBody = (await listResp.json()) as { items: Array<{ id: string; revokedAt: string | null }> };
+    const listBody = (await listResp.json()) as {
+      items: Array<{ id: string; revokedAt: string | null }>;
+    };
     expect(listBody.items.some((item) => item.id === created.record.id)).toBe(true);
 
-    const revokeResp = await fixture.request(`http://local/api/tokens/${created.record.id}/revoke`, {
-      headers: {
-        Authorization: `Bearer ${admin.raw}`,
+    const revokeResp = await fixture.request(
+      `http://local/api/tokens/${created.record.id}/revoke`,
+      {
+        headers: {
+          Authorization: `Bearer ${admin.raw}`,
+        },
+        method: "POST",
       },
-      method: "POST",
-    });
+    );
     expect(revokeResp.status).toBe(200);
   });
 
@@ -422,12 +433,15 @@ describe("image-bed-api", () => {
     });
     expect(okUpload.status).toBe(201);
 
-    const disableResp = await fixture.request(`http://local/api/users/${registered.user.id}/disable`, {
-      headers: {
-        Authorization: `Bearer ${admin.raw}`,
+    const disableResp = await fixture.request(
+      `http://local/api/users/${registered.user.id}/disable`,
+      {
+        headers: {
+          Authorization: `Bearer ${admin.raw}`,
+        },
+        method: "POST",
       },
-      method: "POST",
-    });
+    );
     expect(disableResp.status).toBe(200);
 
     const blockedUpload = await uploadOne(fixture, registered.token, {
@@ -517,7 +531,10 @@ describe("image-bed-api", () => {
     const fixture = await createFixture();
     cleanups.push(fixture.cleanup);
     const admin = seedToken(fixture, { role: "admin", scopes: ["admin"] });
-    const member = seedToken(fixture, { role: "member", scopes: ["upload", "images:read", "images:delete"] });
+    const member = seedToken(fixture, {
+      role: "member",
+      scopes: ["upload", "images:read", "images:delete"],
+    });
 
     const inviteList = await fixture.request("http://local/api/invites", {
       headers: {
@@ -608,7 +625,11 @@ describe("image-bed-api", () => {
       type: "image/png",
     });
     expect(secondResp.status).toBe(201);
-    const secondBody = (await secondResp.json()) as { id: string; originalUrl: string; url: string };
+    const secondBody = (await secondResp.json()) as {
+      id: string;
+      originalUrl: string;
+      url: string;
+    };
     expect(secondBody.id).not.toBe(firstBody.id);
 
     const relOriginal = firstBody.originalUrl.split("/o/")[1];
@@ -651,7 +672,9 @@ describe("image-bed-api", () => {
     expect(limiter.size).toBe(0);
 
     const root = path.resolve(os.tmpdir(), "image-root-test");
-    expect(() => resolveUnderRoot(root, "../image-root-test-escape/a.png")).toThrow("UPLOAD_INVALID_PATH");
+    expect(() => resolveUnderRoot(root, "../image-root-test-escape/a.png")).toThrow(
+      "UPLOAD_INVALID_PATH",
+    );
     expect(() => resolveUnderRoot(root, "")).toThrow("UPLOAD_INVALID_PATH");
     expect(() => resolveUnderRoot(root, ".")).toThrow("UPLOAD_INVALID_PATH");
   });
@@ -730,18 +753,27 @@ describe("image-bed-api", () => {
       expect((await stat(path.join(fixture.env.imageRoot, rel))).isFile()).toBe(true);
     }
 
-    const imageRows = fixture.db.prepare("SELECT id, display_name FROM images ORDER BY created_at ASC").all() as Array<{
+    const imageRows = fixture.db
+      .prepare("SELECT id, display_name FROM images ORDER BY created_at ASC")
+      .all() as Array<{
       id: string;
       display_name: string;
     }>;
-    expect(imageRows.map((row) => row.display_name)).toEqual(["ok-concurrent.png", "ok-concurrent-2.png"]);
+    expect(imageRows.map((row) => row.display_name)).toEqual([
+      "ok-concurrent.png",
+      "ok-concurrent-2.png",
+    ]);
 
-    const variantRows = fixture.db.prepare("SELECT relative_path FROM image_variants").all() as Array<{
+    const variantRows = fixture.db
+      .prepare("SELECT relative_path FROM image_variants")
+      .all() as Array<{
       relative_path: string;
     }>;
     expect(variantRows).toHaveLength(6);
     for (const variant of variantRows) {
-      expect((await stat(path.join(fixture.env.imageRoot, variant.relative_path))).isFile()).toBe(true);
+      expect((await stat(path.join(fixture.env.imageRoot, variant.relative_path))).isFile()).toBe(
+        true,
+      );
     }
   });
 });
