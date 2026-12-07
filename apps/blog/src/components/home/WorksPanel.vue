@@ -55,7 +55,16 @@ function closeWork() {
 }
 
 function handleWorksHotkeys(event: KeyboardEvent) {
-  if (store.mode !== "works" || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (
+    store.mode !== "works" ||
+    store.commandPaletteOpen ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.isComposing ||
+    event.keyCode === 229
+  )
+    return;
   const target = event.target as HTMLElement | null;
   if (
     target &&
@@ -81,10 +90,20 @@ if (route) {
     ([name, work]) => {
       if (name !== "works") return;
       const slug = typeof work === "string" ? work : null;
-      if (slug && props.works.some((item) => item.slug === slug)) store.inspectWork(slug);
-      else if (!slug && store.inspectedWorkSlug) store.inspectWork(null);
+      if (slug && props.works.some((item) => item.slug === slug)) {
+        store.inspectWork(slug);
+      } else if (store.inspectedWorkSlug) {
+        store.inspectWork(null);
+      }
     },
     { immediate: true },
+  );
+
+  watch(
+    () => store.inspectedWorkSlug,
+    (slug) => {
+      syncWorkQuery(slug);
+    },
   );
 }
 

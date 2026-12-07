@@ -13,6 +13,7 @@ interface SiteState {
   blogScrollTop: number;
   cubeStep: number;
   worksViewMode: WorksViewMode;
+  pendingWorksViewMode: WorksViewMode | null;
   focusedWorkSlug: string | null;
   inspectedWorkSlug: string | null;
   commandPaletteOpen: boolean;
@@ -28,6 +29,7 @@ export const useSiteStore = defineStore("site", {
     blogScrollTop: 0,
     cubeStep: 0,
     worksViewMode: "orbit",
+    pendingWorksViewMode: null,
     focusedWorkSlug: null,
     inspectedWorkSlug: null,
     commandPaletteOpen: false,
@@ -48,20 +50,31 @@ export const useSiteStore = defineStore("site", {
       this.mode = mode;
       this.isFocusing = false;
       this.activePostSlug = null;
-      if (mode === "works") this.worksViewMode = "orbit";
-      else {
+      if (mode === "works") {
+        this.worksViewMode = "orbit";
+        this.pendingWorksViewMode = null;
+      } else {
+        this.pendingWorksViewMode = null;
         this.focusedWorkSlug = null;
         this.inspectedWorkSlug = null;
       }
     },
     syncRouteMode(mode: SitePanelMode) {
+      const wasWorks = this.mode === "works";
       this.mode = mode;
       if (mode !== "home") {
         this.isFocusing = false;
       }
       this.activePostSlug = null;
-      if (mode === "works") this.worksViewMode = "orbit";
-      else {
+      if (mode === "works") {
+        if (this.pendingWorksViewMode) {
+          this.worksViewMode = this.pendingWorksViewMode;
+          this.pendingWorksViewMode = null;
+        } else if (!wasWorks) {
+          this.worksViewMode = "orbit";
+        }
+      } else {
+        this.pendingWorksViewMode = null;
         this.focusedWorkSlug = null;
         this.inspectedWorkSlug = null;
       }
@@ -81,11 +94,16 @@ export const useSiteStore = defineStore("site", {
     goFriend() {
       this.setPanelMode("friend");
     },
-    goWorks() {
+    goWorks(preferredView?: WorksViewMode) {
       this.setPanelMode("works");
+      if (preferredView) {
+        this.worksViewMode = preferredView;
+        this.pendingWorksViewMode = preferredView;
+      }
     },
     setWorksViewMode(mode: WorksViewMode) {
       this.worksViewMode = mode;
+      this.pendingWorksViewMode = null;
     },
     setFocusedWork(slug: string | null) {
       this.focusedWorkSlug = slug;

@@ -19,6 +19,7 @@ describe("works content", () => {
       "https://github.com/woodfishhhh/MuYuNest",
     );
     expect(getWorkProjects().some((w) => w.slug === "woodfish-theme")).toBe(true);
+    expect(getWorkDetail("woodfish-theme")?.keywords).toContain("oklch");
   });
 
   it("includes the MuYu image bed project", () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import { useTheme } from "@/composables/useTheme";
 import { getPostSummaries } from "@/content/posts";
@@ -13,6 +13,7 @@ import {
 import { useSiteStore } from "@/stores/site";
 
 const siteStore = useSiteStore();
+const route = useRoute();
 const router = useRouter();
 const { toggleThemeAt } = useTheme();
 
@@ -63,9 +64,18 @@ function execute(item: CommandItem) {
     return;
   }
   if (action.kind === "toggle-works-view") {
-    siteStore.goWorks();
-    siteStore.setWorksViewMode(siteStore.worksViewMode === "orbit" ? "case" : "orbit");
-    void router.push({ name: "works" });
+    const onWorks = route.name === "works" && siteStore.mode === "works";
+    const nextView = onWorks
+      ? siteStore.worksViewMode === "orbit"
+        ? "case"
+        : "orbit"
+      : "case";
+    if (onWorks) {
+      siteStore.setWorksViewMode(nextView);
+    } else {
+      siteStore.goWorks(nextView);
+      void router.push({ name: "works" });
+    }
   }
 }
 
@@ -73,19 +83,24 @@ function handleKeydown(event: KeyboardEvent) {
   if (!siteStore.commandPaletteOpen) return;
   if (event.key === "Escape") {
     event.preventDefault();
+    event.stopImmediatePropagation();
     close();
   } else if (event.key === "ArrowDown") {
     event.preventDefault();
+    event.stopImmediatePropagation();
     if (results.value.length) activeIndex.value = (activeIndex.value + 1) % results.value.length;
   } else if (event.key === "ArrowUp") {
     event.preventDefault();
+    event.stopImmediatePropagation();
     if (results.value.length) {
       activeIndex.value = (activeIndex.value - 1 + results.value.length) % results.value.length;
     }
   } else if (event.key === "Enter") {
+    if (event.isComposing || event.keyCode === 229) return;
     const selected = results.value[activeIndex.value];
     if (selected) {
       event.preventDefault();
+      event.stopImmediatePropagation();
       execute(selected);
     }
   }
@@ -108,8 +123,8 @@ watch(
   { immediate: true },
 );
 
-onMounted(() => window.addEventListener("keydown", handleKeydown));
-onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
+onMounted(() => window.addEventListener("keydown", handleKeydown, true));
+onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown, true));
 </script>
 
 <template>
@@ -129,7 +144,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
           <input
             ref="inputRef"
             v-model="query"
-            type="search"
+            type="text"
+            inputmode="search"
+            autocomplete="off"
+            spellcheck="false"
             class="cmd-input"
             data-testid="command-palette-input"
             aria-label="搜索项目、文章或操作"

@@ -83,15 +83,38 @@ const activeTrack = computed(
   () => JUFE_TRACKS.find((t) => t.id === activeTrackId.value) ?? JUFE_TRACKS[0],
 );
 
-// Woodfish-Theme interactive token preview
-const THEME_SWATCHES = [
-  { id: "night", label: "Obsidian Night", bg: "#080b16", fg: "#f4f7ff", accent: "#8ab2ff", sample: "const focus = () => clearNoise();" },
-  { id: "paper", label: "Warm Paper", bg: "#faf8f1", fg: "#1b1f29", accent: "#3558cc", sample: "export const rhythm = 1.85;" },
+// Woodfish-Theme interactive multi-host OKLCH gradient & effects preview
+const THEME_PRESETS = [
+  {
+    id: "woodfish-dark",
+    label: "Woodfish Dark",
+    host: "VS Code / Cursor / Codex",
+    bg: "#121520",
+    kw: "linear-gradient(45deg, #c792ea, #82aaff)",
+    fn: "linear-gradient(45deg, #82aaff, #64ffda)",
+    str: "linear-gradient(45deg, #ffd36a, #ff8f70)",
+    glow: "0 0 18px rgba(130, 170, 255, 0.28)",
+  },
+  {
+    id: "woodfish-dracula",
+    label: "Woodfish Dracula",
+    host: "JetBrains / Neovim / dsh",
+    bg: "#191a26",
+    kw: "linear-gradient(45deg, #ff79c6, #bd93f9)",
+    fn: "linear-gradient(45deg, #50fa7b, #8be9fd)",
+    str: "linear-gradient(45deg, #f1fa8c, #ffb86c)",
+    glow: "0 0 18px rgba(189, 147, 249, 0.3)",
+  },
 ] as const;
-const activeSwatchId = ref<(typeof THEME_SWATCHES)[number]["id"]>("night");
-const activeSwatch = computed(
-  () => THEME_SWATCHES.find((s) => s.id === activeSwatchId.value) ?? THEME_SWATCHES[0],
+const activePresetId = ref<(typeof THEME_PRESETS)[number]["id"]>("woodfish-dark");
+const activePreset = computed(
+  () => THEME_PRESETS.find((p) => p.id === activePresetId.value) ?? THEME_PRESETS[0],
 );
+const themeEffects = reactive({
+  gradient: true,
+  squircle: true,
+  frost: true,
+});
 
 // WoodFishNest spatial routes
 const SITE_SPACES = [
@@ -178,29 +201,66 @@ watch(
       </div>
     </div>
 
-    <!-- Woodfish-Theme interactive palette preview -->
+    <!-- Woodfish-Theme interactive OKLCH gradient & effects preview -->
     <div v-else-if="props.slug === 'woodfish-theme'" class="showcase__box">
       <div class="showcase__head">
-        <span class="showcase__kicker">EDITORIAL THEME TOKENS</span>
+        <span class="showcase__kicker">OKLCH GRADIENT &amp; EFFECTS SANDBOX</span>
         <div class="showcase__pills">
           <button
-            v-for="swatch in THEME_SWATCHES"
-            :key="swatch.id"
+            v-for="preset in THEME_PRESETS"
+            :key="preset.id"
             type="button"
             class="showcase__pill"
-            :class="{ 'is-active': activeSwatchId === swatch.id }"
-            @click="activeSwatchId = swatch.id"
+            :class="{ 'is-active': activePresetId === preset.id }"
+            @click="activePresetId = preset.id"
           >
-            {{ swatch.label }}
+            {{ preset.label }}
           </button>
         </div>
       </div>
       <div
-        class="theme-sample"
-        :style="{ background: activeSwatch.bg, color: activeSwatch.fg, borderColor: activeSwatch.accent }"
+        class="theme-code"
+        :class="{
+          'theme-code--squircle': themeEffects.squircle,
+          'theme-code--frost': themeEffects.frost,
+        }"
+        :style="{
+          background: activePreset.bg,
+          boxShadow: themeEffects.frost ? activePreset.glow : 'none',
+        }"
       >
-        <span class="theme-sample__dot" :style="{ background: activeSwatch.accent }" />
-        <code>{{ activeSwatch.sample }}</code>
+        <div class="theme-code__bar">
+          <span>{{ activePreset.host }}</span>
+          <div class="showcase__pills">
+            <button
+              type="button"
+              class="theme-code__toggle"
+              :class="{ 'is-on': themeEffects.gradient }"
+              @click="themeEffects.gradient = !themeEffects.gradient"
+            >
+              OKLCH 渐变
+            </button>
+            <button
+              type="button"
+              class="theme-code__toggle"
+              :class="{ 'is-on': themeEffects.squircle }"
+              @click="themeEffects.squircle = !themeEffects.squircle"
+            >
+              Squircle 圆角
+            </button>
+            <button
+              type="button"
+              class="theme-code__toggle"
+              :class="{ 'is-on': themeEffects.frost }"
+              @click="themeEffects.frost = !themeEffects.frost"
+            >
+              毛玻璃微光
+            </button>
+          </div>
+        </div>
+        <pre class="theme-code__body"><code><span :class="{ 'tok-grad': themeEffects.gradient }" :style="{ '--tok-grad': activePreset.kw }">export function</span> <span :class="{ 'tok-grad': themeEffects.gradient }" :style="{ '--tok-grad': activePreset.fn }">applyTheme</span>(host: Host) &#123;
+  <span :class="{ 'tok-grad': themeEffects.gradient }" :style="{ '--tok-grad': activePreset.kw }">return</span> <span :class="{ 'tok-grad': themeEffects.gradient }" :style="{ '--tok-grad': activePreset.str }">"oklch + squircle + rainbow-caret"</span>;
+&#125;<span class="theme-code__caret" aria-hidden="true" /></code></pre>
       </div>
     </div>
 
@@ -548,23 +608,71 @@ watch(
   color: var(--stage-hint-strong);
 }
 
-.theme-sample {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  border: 1px solid;
-  border-radius: 8px;
-  padding: 0.7rem 0.85rem;
-  font-size: 0.78rem;
+.theme-code {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 0.65rem 0.8rem;
+  color: #e6ecff;
   transition:
-    background-color 180ms ease,
-    color 180ms ease;
+    border-radius 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
 }
 
-.theme-sample__dot {
-  width: 0.5rem;
-  height: 0.5rem;
+.theme-code--squircle {
+  border-radius: 16px;
+}
+
+.theme-code__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.45rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.68rem;
+  color: rgba(230, 236, 255, 0.68);
+}
+
+.theme-code__toggle {
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
-  flex: none;
+  padding: 0.14rem 0.5rem;
+  background: transparent;
+  color: rgba(230, 236, 255, 0.65);
+  font-size: 0.64rem;
+  cursor: pointer;
+}
+
+.theme-code__toggle.is-on {
+  border-color: rgba(138, 178, 255, 0.65);
+  background: rgba(138, 178, 255, 0.16);
+  color: #f4f7ff;
+}
+
+.theme-code__body {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+
+.tok-grad {
+  background: var(--tok-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.theme-code__caret {
+  display: inline-block;
+  width: 5px;
+  height: 0.95em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #82aaff, #64ffda, #ffd36a);
 }
 </style>

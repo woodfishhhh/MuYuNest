@@ -6,6 +6,7 @@ import {
   onMounted,
   provide,
   reactive,
+  shallowRef,
   watch,
 } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
@@ -51,6 +52,21 @@ const SCENE_ROUTE_NAMES = new Set([...HOME_ROUTE_NAMES, "blog", "post"]);
 const route = useRoute();
 const router = useRouter();
 const siteStore = useSiteStore();
+const commandPaletteMounted = shallowRef(false);
+
+watch(
+  () => siteStore.commandPaletteOpen,
+  (open) => {
+    if (!open) return;
+    commandPaletteMounted.value = true;
+    if (typeof document !== "undefined") {
+      document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => {
+        dialog.close();
+      });
+    }
+  },
+  { immediate: true },
+);
 const docsPage = reactive<DocsPageState>({
   owner: null,
   topics: [],
@@ -120,8 +136,25 @@ let previousSnapshot: Snapshot = {
   activePostSlug: siteStore.activePostSlug,
 };
 
+function isEditableTarget(target: EventTarget | null) {
+  return (
+    target instanceof HTMLElement &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.isContentEditable)
+  );
+}
+
 function handleGlobalShortcut(event: KeyboardEvent) {
+  if (event.altKey || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    if (
+      !siteStore.commandPaletteOpen &&
+      (isEditableTarget(event.target) || isEditableTarget(document.activeElement))
+    ) {
+      return;
+    }
     event.preventDefault();
     siteStore.setCommandPaletteOpen(!siteStore.commandPaletteOpen);
   }
@@ -166,7 +199,7 @@ onBeforeUnmount(() => {
 <template>
   <div data-route-shell class="route-transition-shell">
     <SiteNav v-if="isSceneRoute" :active-page="activeNavPage" :documentation="isDocsRoute" />
-    <CommandPalette v-if="siteStore.commandPaletteOpen" />
+    <CommandPalette v-if="commandPaletteMounted" />
     <div data-transition-scrim class="route-transition-scrim" />
     <div data-transition-blade class="route-transition-blade" />
     <div v-if="isSceneRoute" class="fixed inset-0 z-[1] h-full w-full" data-scene-layer>

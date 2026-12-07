@@ -33,6 +33,23 @@ describe("site store", () => {
     expect(store.worksViewMode).toBe("case");
   });
 
+  it("preserves explicit preferred works view mode across route sync and same-route query updates", () => {
+    const store = useSiteStore();
+
+    store.goWorks("case");
+    store.syncRouteMode("works");
+    expect(store.worksViewMode).toBe("case");
+
+    // Same-route query sync (e.g. ?work=filetomb) must not reset Case back to Orbit
+    store.syncRouteMode("works");
+    expect(store.worksViewMode).toBe("case");
+
+    // Leaving and re-entering /works without preferred view resets to Orbit
+    store.syncRouteMode("home");
+    store.syncRouteMode("works");
+    expect(store.worksViewMode).toBe("orbit");
+  });
+
   it("defaults to collection on desktop and roaming on phones", () => {
     const store = useSiteStore();
     store.syncHomeExperience(390);

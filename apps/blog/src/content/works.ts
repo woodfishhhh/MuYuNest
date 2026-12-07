@@ -24,7 +24,8 @@ const workProjects: WorkProjectData[] = [
   {
     slug: "woodfish-theme",
     name: "Woodfish-Theme",
-    description: "面向阅读与写作节奏打造的开源博客与排版主题，注重昼夜对比、克制留白与代码公式呈现。",
+    description:
+      "面向 VS Code、Cursor、Codex、dsh、JetBrains 与 Neovim 的渐变语法高亮与可插件化视觉特效主题套件。",
     kind: "Theme",
     avatarUrl: "/site-icons/woodfish-theme.svg",
     liveUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
@@ -103,14 +104,30 @@ const workDetails: Record<string, WorkProjectDetail> = {
     stack: ["Nuxt 5", "Vue 3.5", "Three.js", "Tailwind v4", "GSAP"],
   },
   "woodfish-theme": {
-    subtitle: "Minimalist Editorial & Reading Theme",
-    keywords: ["woodfish-theme", "theme", "主题", "排版", "夜间模式", "阅读"],
-    highlights: [
-      "围绕长文技术笔记优化的字号层次、行高节奏与代码块可读性",
-      "完整的昼夜双色语义变量体系，减少长时间阅读的视觉疲劳",
-      "开源维护，可直接通过 GitHub 仓库查看源码、配色变量与定制说明",
+    subtitle: "Multi-Host Gradient Syntax & Effects Plugin Suite",
+    keywords: [
+      "woodfish-theme",
+      "theme",
+      "vscode",
+      "cursor",
+      "codex",
+      "dsh",
+      "jetbrains",
+      "neovim",
+      "oklch",
+      "squircle",
+      "渐变",
+      "语法高亮",
+      "特效插件",
+      "主题",
     ],
-    stack: ["CSS Tokens", "Typography", "Light / Dark", "Open Source"],
+    highlights: [
+      "OKLCH 渐变语法高亮：内置手调预设与自动色彩推导算法，覆盖多款主流编辑器主题",
+      "可插件化视觉特效：支持苹果平滑圆角（Squircle）、毛玻璃背景、彩虹光标与流式显影效果",
+      "跨宿主统一体系：覆盖 VS Code / Cursor、Codex、dsh、JetBrains 与 Neovim 多端适配",
+      "开放参数微调：所有视觉特效拆分为独立插件目录与 CSS 变量，保存后即时热重载",
+    ],
+    stack: ["VS Code / Cursor", "Codex / dsh", "JetBrains / Neovim", "OKLCH Gradients", "Effects Plugins"],
   },
   weather: {
     subtitle: "Minimalist Weather Workbench",

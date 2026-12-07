@@ -29,12 +29,15 @@ describe("works content", () => {
       slug: "woodfish-theme",
       name: "Woodfish-Theme",
       description:
-        "面向阅读与写作节奏打造的开源博客与排版主题，注重昼夜对比、克制留白与代码公式呈现。",
+        "面向 VS Code、Cursor、Codex、dsh、JetBrains 与 Neovim 的渐变语法高亮与可插件化视觉特效主题套件。",
       kind: "Theme",
       avatarUrl: "/site-icons/woodfish-theme.svg",
       liveUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
       githubUrl: "https://github.com/woodfishhhh/Woodfish-Theme",
     });
+    const themeDetail = getWorkDetail("woodfish-theme");
+    expect(themeDetail?.keywords).toContain("vscode");
+    expect(themeDetail?.keywords).toContain("oklch");
   });
 
   it("includes the MuYu image bed project", () => {

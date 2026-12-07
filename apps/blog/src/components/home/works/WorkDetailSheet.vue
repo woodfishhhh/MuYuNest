@@ -2,10 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
 
 import { getWorkDetail } from "@/content/works";
+import { useSiteStore } from "@/stores/site";
 import type { WorkProjectData } from "@/types/content";
 import { trackAnalyticsEvent } from "@/utils/analytics";
+import { getBaseUrl } from "@/utils/base-url";
 
 import WorkShowcasePreview from "./WorkShowcasePreview.vue";
+
+const store = useSiteStore();
 
 const props = defineProps<{
   works: WorkProjectData[];
@@ -43,8 +47,8 @@ function step(delta: number) {
 
 async function copyShareLink() {
   if (!activeWork.value || typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  url.pathname = url.pathname.endsWith("/works") ? url.pathname : "/works";
+  const base = getBaseUrl().replace(/\/?$/, "/");
+  const url = new URL(`${base}works`, window.location.origin);
   url.searchParams.set("work", activeWork.value.slug);
   try {
     await navigator.clipboard.writeText(url.toString());
@@ -59,7 +63,7 @@ async function copyShareLink() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (!activeWork.value) return;
+  if (!activeWork.value || store.commandPaletteOpen) return;
   if (event.key === "Escape") {
     event.preventDefault();
     emit("close");
