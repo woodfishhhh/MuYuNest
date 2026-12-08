@@ -1,4 +1,6 @@
 .git
+.github
+.agents
 .omx
 .tmp
 .tmp-*
@@ -15,3 +17,21 @@ dist
 coverage
 **/coverage
 *.log
+
+# Root Docker builds only target apps/image-bed-api (+ packages/shared).
+# Excluding unrelated workspaces and static content shrinks build context from ~82 MB to <1 MB.
+apps/blog
+apps/blog-web
+apps/image-bed-web
+packages/api-contract
+packages/content-tools
+packages/upload-cli
+services
+server
+tests
+scripts
+deploy
+docs
+assets
+course-notes
+experiments

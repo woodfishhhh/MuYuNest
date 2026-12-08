@@ -5,18 +5,41 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/deploy-image-bed.yml"
+      - "scripts/ci/**"
       - "apps/image-bed-web/**"
       - "apps/image-bed-api/**"
       - "packages/shared/**"
+      - "packages/upload-cli/**"
       - "package.json"
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - ".npmrc"
+      - ".dockerignore"
       - "patches/**"
       - "deploy/configure-blog-ssh.sh"
       - "deploy/retry-ssh.sh"
       - "deploy/blog-host-key.pub"
       - "deploy/image-bed/**"
+      - "!deploy/image-bed/**/*.md"
+  pull_request:
+    paths:
+      - ".github/workflows/deploy-image-bed.yml"
+      - "scripts/ci/**"
+      - "apps/image-bed-web/**"
+      - "apps/image-bed-api/**"
+      - "packages/shared/**"
+      - "packages/upload-cli/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - ".dockerignore"
+      - "patches/**"
+      - "deploy/configure-blog-ssh.sh"
+      - "deploy/retry-ssh.sh"
+      - "deploy/blog-host-key.pub"
+      - "deploy/image-bed/**"
+      - "!deploy/image-bed/**/*.md"
   workflow_dispatch:
 
 permissions:
@@ -26,10 +49,40 @@ defaults:
   run:
     shell: bash
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
+  detect:
+    name: Detect affected image-bed targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.changes.outputs.should_run_image_bed }}
+      should_deploy: ${{ steps.changes.outputs.should_deploy_image_bed }}
+      image_bed: ${{ steps.changes.outputs.image_bed }}
+      upload_cli: ${{ steps.changes.outputs.upload_cli }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Detect image-bed changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node scripts/ci/detect-changes.mjs \
+            --event "$EVENT_NAME" \
+            --base "$BASE_SHA" \
+            --head HEAD
+
   build:
     name: Verify, build, and push image
-    if: github.ref == 'refs/heads/main'
+    needs: [detect]
+    if: needs.detect.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -37,9 +90,7 @@ jobs:
       packages: write
     concurrency:
       group: image-bed-build-${{ github.ref }}
-      cancel-in-progress: false
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      cancel-in-progress: true
 
     steps:
       - uses: actions/checkout@v7
@@ -51,21 +102,48 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Verify and build
-        run: |
+      - name: Install image-bed workspace dependencies
+        run: >-
           pnpm install --frozen-lockfile
+          --filter @woodfish-nest/shared...
+          --filter @woodfish-nest/image-bed-web...
+          --filter @woodfish-nest/image-bed-api...
+          --filter @woodfish-nest/upload-cli...
+
+      - name: Verify and build packages
+        env:
+          RUN_IMAGE_BED: ${{ needs.detect.outputs.image_bed }}
+          RUN_UPLOAD_CLI: ${{ needs.detect.outputs.upload_cli }}
+        run: |
           pnpm shared:build
-          pnpm image-bed:web:typecheck
-          pnpm image-bed:web:test
-          pnpm image-bed:web:build
-          pnpm image-bed:api:typecheck
-          pnpm image-bed:api:test
-          pnpm image-bed:api:build
-          cd apps/image-bed-web/dist
-          printf '%s\n' "$GITHUB_SHA" > REVISION
-          find . -type f ! -path ./release.manifest.sha256 -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > release.manifest.sha256
+
+          tasks=(
+            "Shared typecheck & test::pnpm shared:typecheck && pnpm -F @woodfish-nest/shared test -- --maxWorkers=2"
+          )
+          if [ "$RUN_IMAGE_BED" = "true" ]; then
+            tasks+=(
+              "Image-bed Web verify & build::pnpm image-bed:web:typecheck && pnpm -F @woodfish-nest/image-bed-web test -- --maxWorkers=2 && pnpm image-bed:web:build"
+              "Image-bed API verify & build::pnpm image-bed:api:typecheck && pnpm -F @woodfish-nest/image-bed-api test -- --maxWorkers=2 && pnpm image-bed:api:build"
+            )
+          fi
+          if [ "$RUN_UPLOAD_CLI" = "true" ]; then
+            tasks+=(
+              "Upload CLI verify & build::pnpm upload-cli:typecheck && pnpm -F @woodfish-nest/upload-cli test -- --maxWorkers=2 && pnpm upload-cli:build"
+            )
+          fi
+          bash scripts/ci/run-parallel.sh "${tasks[@]}"
+
+          if [ "$RUN_IMAGE_BED" = "true" ]; then
+            cd apps/image-bed-web/dist
+            printf '%s\n' "$GITHUB_SHA" > REVISION
+            find . -type f ! -path ./release.manifest.sha256 -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > release.manifest.sha256
+          fi
 
       - name: Upload image-bed web dist artifact
+        if: >-
+          needs.detect.outputs.should_deploy == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: image-bed-web-dist
@@ -75,6 +153,10 @@ jobs:
           compression-level: 0
 
       - name: Configure runner-only GHCR push auth
+        if: >-
+          needs.detect.outputs.should_deploy == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request'
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
@@ -84,8 +166,15 @@ jobs:
           jq -n '{auths: {"ghcr.io": {auth: ((env.GITHUB_ACTOR + ":" + env.GHCR_TOKEN) | @base64)}}}' > "$config/config.json"
           printf 'DOCKER_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
 
-      - uses: docker/setup-buildx-action@v4
-      - name: Push API image
+      - name: Set up Docker Buildx
+        if: needs.detect.outputs.image_bed == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push API image
+        if: >-
+          needs.detect.outputs.should_deploy == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -95,25 +184,40 @@ jobs:
           tags: |
             ghcr.io/woodfishhhh/muyu-image-bed-api:${{ github.sha }}
             ghcr.io/woodfishhhh/muyu-image-bed-api:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=muyu-image-bed-api
+          cache-to: type=gha,mode=max,scope=muyu-image-bed-api
 
-  trigger-vps:
-    name: Upload release to VPS
-    if: github.ref == 'refs/heads/main'
-    needs: [build]
+      - name: Build API image (PR dry-run)
+        if: >-
+          needs.detect.outputs.image_bed == 'true' &&
+          (github.event_name == 'pull_request' || github.ref != 'refs/heads/main')
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/image-bed-api/Dockerfile
+          push: false
+          build-args: RELEASE_SHA=${{ github.sha }}
+          tags: muyu-image-bed-api:test
+          cache-from: type=gha,scope=muyu-image-bed-api
+          cache-to: type=gha,mode=max,scope=muyu-image-bed-api
+
+  deploy:
+    name: Deploy to VPS and verify live activation
+    needs: [detect, build]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      needs.detect.outputs.should_deploy == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 75
     permissions:
       contents: read
+    # Dedicated lock separate from prod-blog-deploy, covering both inbox upload and
+    # VPS live activation so consecutive image-bed runs never overwrite incoming/web
+    # or burn their 45-minute timeout queued behind an in-flight activation.
     concurrency:
-      group: prod-vps-deploy
+      group: prod-image-bed-deploy
       cancel-in-progress: false
-    outputs:
-      release_sha: ${{ steps.upload.outputs.release_sha }}
-      run_marker: ${{ steps.upload.outputs.run_marker }}
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
     steps:
       - uses: actions/checkout@v7
@@ -158,22 +262,11 @@ jobs:
             printf 'run_marker=%s\n' "$run_marker"
           } >> "$GITHUB_OUTPUT"
 
-  verify-live:
-    name: Verify live activation
-    if: github.ref == 'refs/heads/main'
-    needs: [trigger-vps]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    permissions:
-      contents: read
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      RELEASE_SHA: ${{ needs.trigger-vps.outputs.release_sha }}
-      RUN_MARKER: ${{ needs.trigger-vps.outputs.run_marker }}
-
-    steps:
       - name: Verify activation and live revisions
         timeout-minutes: 50
+        env:
+          RELEASE_SHA: ${{ steps.upload.outputs.release_sha }}
+          RUN_MARKER: ${{ steps.upload.outputs.run_marker }}
         run: |
           base=https://img.woodfish.site
           release="${RELEASE_SHA} ${RUN_MARKER}"

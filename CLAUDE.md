@@ -62,7 +62,7 @@ Use `pnpm`, not `npm`.
 
 - Root `package.json` declares `packageManager: "pnpm@11.11.0"`.
 - Root scripts delegate through `pnpm -F ...`.
-- CI uses `pnpm/action-setup@v4` and `pnpm install --frozen-lockfile`.
+- CI uses `pnpm/action-setup@v6` and filtered `pnpm install --frozen-lockfile`.
 - `deploy/deploy.ps1` must use `pnpm build:deploy` and `pnpm verify:dist`.
 - Do not reintroduce `npm run ...` into deployment scripts unless the repository
   package manager changes.
@@ -156,11 +156,14 @@ pnpm -F @woodfish-nest/content-tools test
 
 ### GitHub Actions Deploy
 
-Main workflow: `.github/workflows/ci.yml`, job `deploy`.
+Main workflow: `.github/workflows/ci.yml` (`CI and deploy`), job `deploy`.
 
 Important behavior:
 
-- `push` to `main` triggers blog deploy after `verify-and-build` passes.
+- Triggers on `push` to `main`, `pull_request` (scoped to blog/content/server/Go-API/shared paths), and `workflow_dispatch` (also used by `friend-link-bot.yml`).
+- A fast pre-flight `detect` job (`scripts/ci/detect-changes.mjs`) inspects changed paths, root `package.json` scripts, and exact pnpm v9 lockfile transitive closures so image-bed-only changes never trigger blog builds/deploys and blog-only changes skip untouched `contract`/`api` jobs (while failing safe on `workflow_dispatch` or missing base SHAs).
+- `verify-and-build` uses filtered `pnpm install`, caches generated content + `post-search.json` + `node_modules/.cache/woodfish-content` under `content-gen-v3-*`, and runs independent checks/tests/builds in parallel via `scripts/ci/run-parallel.sh`.
+- `deploy` runs under its own dedicated concurrency group `prod-blog-deploy` (`cancel-in-progress: false`), independent from image-bed deployments.
 - The deploy job uses secret `BLOG_DEPLOY_SSH_KEY`, which belongs to the
   restricted host user `blog-deploy` (since 2026-11-15). That user can only
   rsync into `/opt/blog-stack/deploy-incoming/blog` (rrsync); it has no shell,
@@ -180,12 +183,15 @@ Important behavior:
 - After pushing, check Actions at roughly one-minute intervals when actively
   debugging. Do not wait 45 minutes before checking failure state.
 
-Image-bed workflow: `.github/workflows/deploy-image-bed.yml`. Its dedicated
-`imgbed-deploy` key only uploads `web/` and `READY` via rrsync. The host's
-`image-bed-activate` verifies the frontend manifest, pulls the public GHCR
-image by commit SHA, and rolls back a failed API update. The workflow waits
-for `/admin/DEPLOY_STATUS` for its own run, then verifies `/admin/REVISION`
-and `/api/health`. See [host setup](deploy/image-bed/README.md#automated-deploy-host-setup).
+Image-bed workflow: `.github/workflows/deploy-image-bed.yml` (`Deploy Image Bed`).
+- Triggers on `push` to `main`, `pull_request` (runs verification + Docker dry-run without pushing GHCR or deploying VPS), and `workflow_dispatch`.
+- Pre-flight `detect` (`scripts/ci/detect-changes.mjs`) compares the pnpm v9 transitive dependency closure for `apps/image-bed-api`, `apps/image-bed-web`, and `packages/shared`, skipping cleanly when `pnpm-lock.yaml` only changed unrelated blog dependencies.
+- `build` runs filtered `pnpm install`, parallel package verification, and BuildKit GHA cache (`scope=muyu-image-bed-api`); `deploy` holds dedicated concurrency group `prod-image-bed-deploy` (`cancel-in-progress: false`) across both inbox upload and live activation verification so consecutive runs never race on `incoming/web` or burn the 45-minute activation window queued behind an earlier run.
+- Its dedicated `imgbed-deploy` key only uploads `web/` and `READY` via rrsync. The host's
+  `image-bed-activate` verifies the frontend manifest, pulls the public GHCR
+  image by commit SHA, and rolls back a failed API update. The workflow waits
+  for `/admin/DEPLOY_STATUS` for its own run, then verifies `/admin/REVISION`
+  and `/api/health`. See [host setup](deploy/image-bed/README.md#automated-deploy-host-setup).
 
 ### Local VPS Deploy
 

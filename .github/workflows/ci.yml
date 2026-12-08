@@ -4,25 +4,101 @@ on:
   push:
     branches:
       - main
+    paths:
+      - ".github/workflows/ci.yml"
+      - "scripts/ci/**"
+      - "apps/blog/**"
+      - "apps/blog-web/**"
+      - "packages/content-tools/**"
+      - "packages/api-contract/**"
+      - "services/api/**"
+      - "server/**"
+      - "tests/server/**"
+      - "go.work"
+      - "deploy/assemble-static-release.sh"
+      - "deploy/configure-blog-ssh.sh"
+      - "deploy/retry-ssh.sh"
+      - "deploy/blog-host-key.pub"
+      - "deploy/test-configure-blog-ssh.sh"
+      - "deploy/test-retry-ssh.sh"
+      - "deploy/verify-docs-content.mjs"
+      - "deploy/export-go-metrics.py"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - "patches/**"
   pull_request:
+    paths:
+      - ".github/workflows/ci.yml"
+      - "scripts/ci/**"
+      - "apps/blog/**"
+      - "apps/blog-web/**"
+      - "packages/content-tools/**"
+      - "packages/api-contract/**"
+      - "services/api/**"
+      - "server/**"
+      - "tests/server/**"
+      - "go.work"
+      - "deploy/assemble-static-release.sh"
+      - "deploy/configure-blog-ssh.sh"
+      - "deploy/retry-ssh.sh"
+      - "deploy/blog-host-key.pub"
+      - "deploy/test-configure-blog-ssh.sh"
+      - "deploy/test-retry-ssh.sh"
+      - "deploy/verify-docs-content.mjs"
+      - "deploy/export-go-metrics.py"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - "patches/**"
   workflow_dispatch:
 
 permissions:
   actions: read
   contents: read
 
-concurrency:
-  group: vue-three-blog-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  detect:
+    name: Detect affected targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      blog: ${{ steps.changes.outputs.blog }}
+      blog_web: ${{ steps.changes.outputs.blog_web }}
+      blog_deploy: ${{ steps.changes.outputs.blog_deploy }}
+      contract: ${{ steps.changes.outputs.contract }}
+      api: ${{ steps.changes.outputs.api }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Detect blog and API changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node scripts/ci/detect-changes.mjs \
+            --event "$EVENT_NAME" \
+            --base "$BASE_SHA" \
+            --head HEAD
+
   contract:
     name: API contract generation
+    needs: [detect]
+    if: needs.detect.outputs.contract == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: blog-ci-contract-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -34,18 +110,31 @@ jobs:
         with:
           go-version-file: services/api/go.mod
           cache-dependency-path: services/api/go.sum
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm contract:generate
-      - run: pnpm api:sqlc
-      - run: pnpm -F @woodfish-nest/content-tools exec tsx src/export-render-metadata.ts --check
-      - run: pnpm -F @woodfish-nest/content-tools exec tsx src/export-render-slugs.ts --check
-      - run: pnpm -F @woodfish-nest/content-tools exec tsx src/export-render-sanitizer.ts --check
-      - run: git diff --exit-code -- packages/api-contract/src services/api/internal/api services/api/internal/db services/api/internal/render/testdata
+      - name: Install contract dependencies
+        run: >-
+          pnpm install --frozen-lockfile
+          --filter @woodfish-nest/api-contract...
+          --filter @woodfish-nest/content-tools...
+      - name: Generate and verify contracts
+        run: |
+          bash scripts/ci/run-parallel.sh \
+            "OpenAPI + Go contract::pnpm contract:generate" \
+            "SQLC generation::pnpm api:sqlc" \
+            "Render metadata parity::pnpm -F @woodfish-nest/content-tools exec tsx src/export-render-metadata.ts --check" \
+            "Render slugs parity::pnpm -F @woodfish-nest/content-tools exec tsx src/export-render-slugs.ts --check" \
+            "Render sanitizer parity::pnpm -F @woodfish-nest/content-tools exec tsx src/export-render-sanitizer.ts --check"
+      - name: Verify no contract drift
+        run: git diff --exit-code -- packages/api-contract/src services/api/internal/api services/api/internal/db services/api/internal/render/testdata
 
   api:
     name: Go API
+    needs: [detect]
+    if: needs.detect.outputs.api == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: blog-ci-api-${{ github.ref }}
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: services/api
@@ -82,8 +171,13 @@ jobs:
 
   verify-and-build:
     name: Verify and build
+    needs: [detect]
+    if: needs.detect.outputs.blog == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    concurrency:
+      group: blog-ci-verify-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
       - name: Checkout
@@ -92,25 +186,18 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
 
-      - name: Verify deployment SSH configuration
-        run: |
-          bash deploy/test-configure-blog-ssh.sh
-          bash deploy/test-retry-ssh.sh
-
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Test content tools
-        run: pnpm content-tools:test
-
-      - name: Test visitor counter and analytics
-        run: python3 -m unittest discover -s tests/server -p 'test_*.py'
+      - name: Install blog workspace dependencies
+        run: >-
+          pnpm install --frozen-lockfile
+          --filter @woodfish-nest/blog...
+          --filter @woodfish-nest/blog-web...
+          --filter @woodfish-nest/content-tools...
 
       - name: Restore generated content cache
         id: content-cache
@@ -119,40 +206,64 @@ jobs:
           path: |
             apps/blog/src/generated
             apps/blog/public/post-index.json
+            apps/blog/public/post-search.json
             apps/blog/public/robots.txt
             apps/blog/public/sitemap.xml
             apps/blog/public/rss.xml
             apps/blog/public/content-assets
             apps/blog/public/imported-assets
             apps/blog/public/remote-assets
-          key: content-gen-v2-${{ hashFiles('package.json', 'pnpm-workspace.yaml', 'apps/blog/package.json', 'apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'apps/blog/content/source/blog/source/_data/**', 'apps/blog/content/source/blog/_config.yml', 'packages/content-tools/src/**', 'packages/content-tools/package.json', 'pnpm-lock.yaml') }}
+            node_modules/.cache/woodfish-content
+          key: content-gen-v3-${{ hashFiles('apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'apps/blog/content/source/blog/source/_data/**', 'apps/blog/content/source/blog/_config.yml', 'packages/content-tools/src/**', 'packages/content-tools/package.json') }}
+          restore-keys: |
+            content-gen-v3-
 
       - name: Generate content
         if: steps.content-cache.outputs.cache-hit != 'true'
         run: pnpm generate:content:ci
 
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Test blog
-        run: pnpm test
-
-      - name: Verify docs navigation against generated content
-        run: node deploy/verify-docs-content.mjs
-
-      - name: Dist build
-        run: pnpm -F @woodfish-nest/blog build:deploy:dist
-
-      - name: Verify Vue migration
+      - name: Run static checks and fast suites in parallel
         env:
-          VITE_BASE_URL: /next/
+          RUN_BLOG_WEB: ${{ needs.detect.outputs.blog_web }}
         run: |
-          pnpm blog-web:typecheck
-          pnpm blog-web:test
-          pnpm -F @woodfish-nest/blog-web build
-          pnpm -F @woodfish-nest/blog-web verify:dist --base-path /next/
+          tasks=(
+            "Deploy SSH tests::bash deploy/test-configure-blog-ssh.sh && bash deploy/test-retry-ssh.sh"
+            "Content-tools tests::pnpm -F @woodfish-nest/content-tools test -- --maxWorkers=2"
+            "Visitor counter & analytics tests::python3 -m unittest discover -s tests/server -p 'test_*.py'"
+            "Docs navigation check::node deploy/verify-docs-content.mjs"
+            "Blog typecheck::pnpm typecheck"
+          )
+          if [ "$RUN_BLOG_WEB" = "true" ]; then
+            tasks+=("Blog-web typecheck::pnpm blog-web:typecheck")
+          fi
+          bash scripts/ci/run-parallel.sh "${tasks[@]}"
+
+      - name: Run blog and blog-web test suites in parallel
+        env:
+          RUN_BLOG_WEB: ${{ needs.detect.outputs.blog_web }}
+        run: |
+          tasks=(
+            "Blog tests::pnpm -F @woodfish-nest/blog test -- --maxWorkers=2"
+          )
+          if [ "$RUN_BLOG_WEB" = "true" ]; then
+            tasks+=("Blog-web tests::pnpm -F @woodfish-nest/blog-web test -- --maxWorkers=2")
+          fi
+          bash scripts/ci/run-parallel.sh "${tasks[@]}"
+
+      - name: Build static sites in parallel
+        env:
+          RUN_BLOG_WEB: ${{ needs.detect.outputs.blog_web }}
+        run: |
+          tasks=(
+            "Blog dist build::pnpm -F @woodfish-nest/blog build:deploy:dist"
+          )
+          if [ "$RUN_BLOG_WEB" = "true" ]; then
+            tasks+=("Blog-web build & verify::VITE_BASE_URL=/next/ pnpm -F @woodfish-nest/blog-web build && VITE_BASE_URL=/next/ pnpm -F @woodfish-nest/blog-web verify:dist --base-path /next/")
+          fi
+          bash scripts/ci/run-parallel.sh "${tasks[@]}"
 
       - name: Upload Vue preview artifact
+        if: needs.detect.outputs.blog_web == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: blog-web-dist
@@ -162,12 +273,14 @@ jobs:
           compression-level: 0
 
       - name: Assemble verifiable static release
+        if: needs.detect.outputs.blog_deploy == 'true'
         run: bash deploy/assemble-static-release.sh "$GITHUB_SHA"
 
       - name: Upload blog dist artifact
         if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+          needs.detect.outputs.blog_deploy == 'true' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         uses: actions/upload-artifact@v7
         with:
           name: blog-dist
@@ -178,12 +291,21 @@ jobs:
 
   deploy:
     name: Deploy to VPS
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [contract, api, verify-and-build]
+    needs: [detect, contract, api, verify-and-build]
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      needs.detect.result == 'success' &&
+      needs.detect.outputs.blog_deploy == 'true' &&
+      needs.verify-and-build.result == 'success' &&
+      (needs.contract.result == 'success' || needs.contract.result == 'skipped') &&
+      (needs.api.result == 'success' || needs.api.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
-      group: prod-vps-deploy
+      group: prod-blog-deploy
       cancel-in-progress: false
     env:
       VITE_BASE_PATH: /

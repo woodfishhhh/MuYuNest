@@ -2,8 +2,14 @@
 
 ## Automated deploy host setup
 
-Actions uploads only to `/opt/blog-stack/deploy-incoming/image-bed` over SSH
-as `imgbed-deploy`. No CI credential can run a shell or Docker on the host.
+Actions (`.github/workflows/deploy-image-bed.yml`) triggers only when image-bed
+sources, `packages/shared`, image-bed deploy scripts, or image-bed transitive
+dependencies in `pnpm-lock.yaml` change (plus `workflow_dispatch` for manual
+releases and `pull_request` for dry-run verification). It serializes inbox upload
+and live activation under its own `prod-image-bed-deploy` concurrency group
+(isolated from blog deploys) and uploads only to
+`/opt/blog-stack/deploy-incoming/image-bed` over SSH as `imgbed-deploy`. No CI
+credential can run a shell or Docker on the host.
 The existing production Compose file, environment, data, and nginx routes stay
 host-managed. The GHCR package must allow anonymous pulls.
 
