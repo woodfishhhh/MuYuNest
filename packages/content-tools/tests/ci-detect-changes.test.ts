@@ -24,6 +24,40 @@ const repoRoot = path.resolve(
 const currentLockfileRaw = readFileSync(path.join(repoRoot, "pnpm-lock.yaml"), "utf8");
 const currentPackageJsonRaw = readFileSync(path.join(repoRoot, "package.json"), "utf8");
 
+function withTempGitRepo(fn: (ctx: {
+  dir: string;
+  git: (args: string[]) => string;
+  commitFiles: (files: Record<string, string>, message: string) => string;
+}) => void): void {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "detect-changes-git-"));
+  const git = (args: string[]) =>
+    execFileSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+  const commitFiles = (files: Record<string, string>, message: string) => {
+    for (const [relPath, content] of Object.entries(files)) {
+      const fullPath = path.join(dir, relPath);
+      mkdirSync(path.dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, content, "utf8");
+    }
+    git(["add", "."]);
+    git(["commit", "-m", message]);
+    return git(["rev-parse", "HEAD"]).trim();
+  };
+
+  try {
+    git(["init"]);
+    git(["config", "user.name", "CI Test"]);
+    git(["config", "user.email", "ci@example.com"]);
+    fn({ dir, git, commitFiles });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe("scripts/ci/detect-changes.mjs", () => {
   describe("real repository lockfile parsing and closures", () => {
     it("parses the live pnpm-lock.yaml v9 and resolves all target closures cleanly", () => {
@@ -39,66 +73,158 @@ describe("scripts/ci/detect-changes.mjs", () => {
       }
     });
 
-    it("detects zero image-bed impact for real history 29eedcb..9115f80 (blog + fast-check lockfile edit)", () => {
-      const result = detectGitChanges({
-        eventName: "push",
-        baseSha: "29eedcb",
-        headSha: "9115f80",
-        cwd: repoRoot,
-      });
+    it("detects zero image-bed impact when only blog adds fast-check in pnpm-lock.yaml", () => {
+      const blogWithFastCheck = [
+        "      cross-env:",
+        "        specifier: ^10.1.0",
+        "        version: 10.1.0",
+        "      fast-check:",
+        "        specifier: ^4.11.0",
+        "        version: 4.11.0",
+        "      jsdom:",
+      ].join("\n");
+      const blogWithoutFastCheck = [
+        "      cross-env:",
+        "        specifier: ^10.1.0",
+        "        version: 10.1.0",
+        "      jsdom:",
+      ].join("\n");
+      const normalizedLockfile = currentLockfileRaw.replaceAll("\r\n", "\n");
+      const baseLockfileRaw = normalizedLockfile.replace(
+        blogWithFastCheck,
+        blogWithoutFastCheck,
+      );
+      expect(baseLockfileRaw).not.toBe(normalizedLockfile);
 
-      expect(result.flags.blog).toBe(true);
-      expect(result.flags.blogWeb).toBe(true);
-      expect(result.flags.blogDeploy).toBe(true);
-      expect(result.flags.imageBed).toBe(false);
-      expect(result.flags.uploadCli).toBe(false);
+      withTempGitRepo(({ dir, commitFiles }) => {
+        const baseSha = commitFiles(
+          {
+            "pnpm-lock.yaml": baseLockfileRaw,
+            "apps/blog/src/content/posts.ts": "export const v = 1;\n",
+            "apps/blog-web/src/content/posts.ts": "export const v = 1;\n",
+          },
+          "base without fast-check in apps/blog",
+        );
+        const headSha = commitFiles(
+          {
+            "pnpm-lock.yaml": normalizedLockfile,
+            "apps/blog/src/content/posts.ts": "export const v = 2;\n",
+            "apps/blog-web/src/content/posts.ts": "export const v = 2;\n",
+          },
+          "add fast-check to apps/blog",
+        );
+
+        const result = detectGitChanges({
+          eventName: "push",
+          baseSha,
+          headSha,
+          cwd: dir,
+        });
+
+        expect(result.flags.blog).toBe(true);
+        expect(result.flags.blogWeb).toBe(true);
+        expect(result.flags.blogDeploy).toBe(true);
+        expect(result.flags.imageBed).toBe(false);
+        expect(result.flags.uploadCli).toBe(false);
+      });
     });
 
-    it("detects only image-bed impact for real history b710b6f~1..b710b6f", () => {
-      const result = detectGitChanges({
-        eventName: "push",
-        baseSha: "b710b6f~1",
-        headSha: "b710b6f",
-        cwd: repoRoot,
-      });
+    it("detects only image-bed impact for pure image-bed-web commit", () => {
+      withTempGitRepo(({ dir, commitFiles }) => {
+        const baseSha = commitFiles(
+          {
+            "apps/image-bed-web/index.html": "<title>Init</title>\n",
+            "apps/image-bed-web/src/main.ts": "console.log('init');\n",
+          },
+          "init",
+        );
+        const headSha = commitFiles(
+          {
+            "apps/image-bed-web/index.html": "<title>Muyu Admin</title>\n",
+            "apps/image-bed-web/src/main.ts": "console.log('updated');\n",
+          },
+          "update image-bed-web",
+        );
 
-      expect(result.flags.imageBed).toBe(true);
-      expect(result.flags.blog).toBe(false);
-      expect(result.flags.blogWeb).toBe(false);
-      expect(result.flags.blogDeploy).toBe(false);
-      expect(result.flags.contract).toBe(false);
-      expect(result.flags.api).toBe(false);
+        const result = detectGitChanges({
+          eventName: "push",
+          baseSha,
+          headSha,
+          cwd: dir,
+        });
+
+        expect(result.flags.imageBed).toBe(true);
+        expect(result.flags.blog).toBe(false);
+        expect(result.flags.blogWeb).toBe(false);
+        expect(result.flags.blogDeploy).toBe(false);
+        expect(result.flags.contract).toBe(false);
+        expect(result.flags.api).toBe(false);
+      });
     });
 
-    it("skips Go API, contract, and image-bed for pure blog scene commit 9081b55~1..9081b55", () => {
-      const result = detectGitChanges({
-        eventName: "push",
-        baseSha: "9081b55~1",
-        headSha: "9081b55",
-        cwd: repoRoot,
-      });
+    it("skips Go API, contract, and image-bed for pure blog scene commit", () => {
+      withTempGitRepo(({ dir, commitFiles }) => {
+        const baseSha = commitFiles(
+          {
+            "apps/blog/src/components/scene/ThreeSceneCanvas.vue": "<template/>\n",
+            "apps/blog/src/composables/useStarField.ts": "export const speed = 1;\n",
+          },
+          "init",
+        );
+        const headSha = commitFiles(
+          {
+            "apps/blog/src/components/scene/ThreeSceneCanvas.vue": "<template><div/></template>\n",
+            "apps/blog/src/composables/useStarField.ts": "export const speed = 2;\n",
+          },
+          "update blog scene",
+        );
 
-      expect(result.flags.blog).toBe(true);
-      expect(result.flags.blogWeb).toBe(true);
-      expect(result.flags.blogDeploy).toBe(true);
-      expect(result.flags.contract).toBe(false);
-      expect(result.flags.api).toBe(false);
-      expect(result.flags.imageBed).toBe(false);
+        const result = detectGitChanges({
+          eventName: "push",
+          baseSha,
+          headSha,
+          cwd: dir,
+        });
+
+        expect(result.flags.blog).toBe(true);
+        expect(result.flags.blogWeb).toBe(true);
+        expect(result.flags.blogDeploy).toBe(true);
+        expect(result.flags.contract).toBe(false);
+        expect(result.flags.api).toBe(false);
+        expect(result.flags.imageBed).toBe(false);
+      });
     });
 
-    it("skips blog deploy and image-bed for pure Go API commit 68d5c33~1..68d5c33", () => {
-      const result = detectGitChanges({
-        eventName: "push",
-        baseSha: "68d5c33~1",
-        headSha: "68d5c33",
-        cwd: repoRoot,
-      });
+    it("skips blog deploy and image-bed for pure Go API commit", () => {
+      withTempGitRepo(({ dir, commitFiles }) => {
+        const baseSha = commitFiles(
+          {
+            "services/api/cmd/api/main.go": "package main\n",
+            "services/api/internal/httpx/obituary.go": "package httpx\n",
+          },
+          "init",
+        );
+        const headSha = commitFiles(
+          {
+            "services/api/cmd/api/main.go": "package main\n// updated\n",
+            "services/api/internal/httpx/obituary.go": "package httpx\n// updated\n",
+          },
+          "update go api",
+        );
 
-      expect(result.flags.contract).toBe(true);
-      expect(result.flags.api).toBe(true);
-      expect(result.flags.blog).toBe(false);
-      expect(result.flags.blogDeploy).toBe(false);
-      expect(result.flags.imageBed).toBe(false);
+        const result = detectGitChanges({
+          eventName: "push",
+          baseSha,
+          headSha,
+          cwd: dir,
+        });
+
+        expect(result.flags.contract).toBe(true);
+        expect(result.flags.api).toBe(true);
+        expect(result.flags.blog).toBe(false);
+        expect(result.flags.blogDeploy).toBe(false);
+        expect(result.flags.imageBed).toBe(false);
+      });
     });
   });
 
@@ -264,36 +390,18 @@ describe("scripts/ci/detect-changes.mjs", () => {
 
   describe("non-ASCII / Chinese paths with core.quotepath=true", () => {
     it("detects Chinese and space-containing paths accurately even when git core.quotepath=true", () => {
-      const tmpDir = mkdtempSync(path.join(os.tmpdir(), "detect-changes-i18n-"));
-      const git = (args: string[]) =>
-        execFileSync("git", args, {
-          cwd: tmpDir,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-
-      try {
-        git(["init"]);
-        git(["config", "user.name", "CI Test"]);
-        git(["config", "user.email", "ci@example.com"]);
+      withTempGitRepo(({ dir, git, commitFiles }) => {
         // Match default GitHub Ubuntu runner behavior where non-ASCII paths are octal-escaped.
         git(["config", "core.quotepath", "true"]);
 
-        writeFileSync(path.join(tmpDir, "README.md"), "init\n", "utf8");
-        git(["add", "."]);
-        git(["commit", "-m", "init"]);
-        const baseSha = git(["rev-parse", "HEAD"]).trim();
-
-        const zhPostDir = path.join(tmpDir, "apps/blog/content/source/myblog/数据库");
-        const zhAvatarDir = path.join(tmpDir, "apps/blog/public/content/avatars");
-        mkdirSync(zhPostDir, { recursive: true });
-        mkdirSync(zhAvatarDir, { recursive: true });
-        writeFileSync(path.join(zhPostDir, "MySQL 索引优化.md"), "# 索引\n", "utf8");
-        writeFileSync(path.join(zhAvatarDir, "有毒的羊.jpg"), "fake-jpg", "utf8");
-
-        git(["add", "."]);
-        git(["commit", "-m", "add chinese blog post and avatar"]);
-        const blogHeadSha = git(["rev-parse", "HEAD"]).trim();
+        const baseSha = commitFiles({ "README.md": "init\n" }, "init");
+        const blogHeadSha = commitFiles(
+          {
+            "apps/blog/content/source/myblog/数据库/MySQL 索引优化.md": "# 索引\n",
+            "apps/blog/public/content/avatars/有毒的羊.jpg": "fake-jpg",
+          },
+          "add chinese blog post and avatar",
+        );
 
         // Confirm default git diff --name-only DOES quote/escape these paths under core.quotepath=true.
         const rawQuotedDiff = git(["diff", "--name-only", baseSha, blogHeadSha]);
@@ -303,7 +411,7 @@ describe("scripts/ci/detect-changes.mjs", () => {
           eventName: "push",
           baseSha,
           headSha: blogHeadSha,
-          cwd: tmpDir,
+          cwd: dir,
         });
 
         expect(blogRes.flags.blog).toBe(true);
@@ -313,28 +421,25 @@ describe("scripts/ci/detect-changes.mjs", () => {
         expect(blogRes.flags.contract).toBe(false);
         expect(blogRes.flags.api).toBe(false);
 
-        const zhImgBedDir = path.join(tmpDir, "apps/image-bed-web/src/静态资源");
-        mkdirSync(zhImgBedDir, { recursive: true });
-        writeFileSync(path.join(zhImgBedDir, "木鱼 图标.svg"), "<svg/>", "utf8");
-
-        git(["add", "."]);
-        git(["commit", "-m", "add chinese image-bed asset"]);
-        const imgHeadSha = git(["rev-parse", "HEAD"]).trim();
+        const imgHeadSha = commitFiles(
+          {
+            "apps/image-bed-web/src/静态资源/木鱼 图标.svg": "<svg/>",
+          },
+          "add chinese image-bed asset",
+        );
 
         const imgRes = detectGitChanges({
           eventName: "push",
           baseSha: blogHeadSha,
           headSha: imgHeadSha,
-          cwd: tmpDir,
+          cwd: dir,
         });
 
         expect(imgRes.flags.imageBed).toBe(true);
         expect(imgRes.flags.blog).toBe(false);
         expect(imgRes.flags.blogWeb).toBe(false);
         expect(imgRes.flags.blogDeploy).toBe(false);
-      } finally {
-        rmSync(tmpDir, { recursive: true, force: true });
-      }
+      });
     });
   });
 
