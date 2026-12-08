@@ -1144,6 +1144,7 @@ export function createWorksOrbitCards({
   let layoutTarget = 0;
   let lastReducedMotion = false;
   let lastVisible = false;
+  let lastDelta = 0;
   let screenHitParity: 0 | 1 = 0;
   const phaseOffsets = new Map<string, number>();
   const returnStates = new Map<string, CardReturnState>();
@@ -1332,7 +1333,26 @@ export function createWorksOrbitCards({
       return { action: "resume" };
     },
     setHovered(hit) {
-      hoveredSlug = interactionEnabled ? (hit?.slug ?? null) : null;
+      const nextHovered = interactionEnabled ? (hit?.slug ?? null) : null;
+      const changed = nextHovered !== hoveredSlug;
+      hoveredSlug = nextHovered;
+      if (lastReducedMotion) {
+        for (const card of cards) {
+          const active = hoveredSlug === card.work.slug || interaction?.slug === card.work.slug;
+          card.glassMaterial.uniforms.uHover.value = active ? 1 : 0;
+        }
+      } else if (changed && lastDelta > 0) {
+        const alpha = lerpAlpha(lastDelta, 10);
+        for (const card of cards) {
+          const active = hoveredSlug === card.work.slug || interaction?.slug === card.work.slug;
+          const curHover = card.glassMaterial.uniforms.uHover.value as number;
+          card.glassMaterial.uniforms.uHover.value = THREE.MathUtils.lerp(
+            curHover,
+            active ? 1 : 0,
+            alpha,
+          );
+        }
+      }
     },
     setTheme(nextTheme) {
       for (const card of cards) {
@@ -1405,6 +1425,7 @@ export function createWorksOrbitCards({
 
       lastReducedMotion = reducedMotion;
       lastVisible = visible;
+      lastDelta = Math.max(delta, 0);
       const radii = writeWorksOrbitRadii(viewport.width, orbitRadiiScratch);
       const activePointer = interaction?.pointerNdc ?? pointerNdc;
       const px = (activePointer?.x ?? 0) * 0.5 + 0.5;

@@ -6,9 +6,12 @@ import {
   createBlogDockTransformScratch,
   getBlogDockTransform,
 } from "@/components/scene/blog-dock";
+import { clampSceneDelta, MAX_SCENE_DELTA } from "@/components/scene/scene-frame-budget";
 import { shouldRunWorksHoverPick } from "@/components/scene/scene-interaction";
+import { createSceneRenderLoop } from "@/components/scene/scene-render-loop";
 import {
   BACKDROP_DOWNSAMPLE_SCALE,
+  createWorksOrbitCards,
   resolveBackdropTargetSize,
 } from "@/components/scene/works-orbit-cards";
 import { createHomeStarMotion, HOME_STAR_SETTINGS } from "@/composables/home-star-motion";
@@ -395,6 +398,211 @@ describe("Wave 2 pure-logic & hot-path invariants (fast-check PBT)", () => {
 
       vi.doUnmock("three");
       vi.resetModules();
+    });
+  });
+
+  describe("8. R1 regression invariants (P1-1, P1-2, P1-3, P2-2)", () => {
+    it("clamps arbitrary/non-finite/negative scene deltas strictly into [0, MAX_SCENE_DELTA]", () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(
+            fc.double({ noDefaultInfinity: false, noNaN: false }),
+            fc.constantFrom(-10, -0, 0, 0.016, 0.1, 0.5, 5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+          ),
+          (raw) => {
+            const clamped = clampSceneDelta(raw);
+            expect(Number.isFinite(clamped)).toBe(true);
+            expect(clamped).toBeGreaterThanOrEqual(0);
+            expect(clamped).toBeLessThanOrEqual(MAX_SCENE_DELTA);
+          },
+        ),
+        { numRuns: 100 },
+      );
+    });
+
+    it("clamps starField rotation and warp delta to [0, 0.1] and forces full buffer upload after invalidateBuffers()", () => {
+      const count = 200;
+      const texture = new THREE.CanvasTexture(document.createElement("canvas"));
+      const field = useStarField(texture, count, HOME_STAR_SETTINGS);
+      const points = field.group.children[0] as THREE.Points;
+      const posAttr = points.geometry.attributes.position as THREE.BufferAttribute;
+      const alphaAttr = points.geometry.attributes.starOpacity as THREE.BufferAttribute;
+      const sizeAttr = points.geometry.attributes.starSize as THREE.BufferAttribute;
+      const camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 1000);
+      camera.position.z = 10;
+      const view = { camera, width: 1280, height: 720, pointer: new THREE.Vector2() };
+
+      try {
+        const startRot = field.group.rotation.z;
+        field.update(-5);
+        expect(field.group.rotation.z).toBe(startRot);
+
+        field.update(10);
+        expect(startRot - field.group.rotation.z).toBeCloseTo(MAX_SCENE_DELTA / 55, 6);
+
+        // Enter steady-state partial upload, then simulate context restore via invalidateBuffers().
+        field.setCollectMode(true, true);
+        field.update(0, view);
+        field.setCollectMode(true, false);
+        field.update(1 / 60, view);
+        const expectedActive = Math.floor(count * HOME_STAR_SETTINGS.density);
+        expect(posAttr.updateRanges).toEqual([{ start: 0, count: expectedActive * 3 }]);
+
+        field.invalidateBuffers?.();
+        expect(posAttr.updateRanges).toEqual([]);
+        expect(alphaAttr.updateRanges).toEqual([]);
+        expect(sizeAttr.updateRanges).toEqual([]);
+
+        // Next update after invalidateBuffers must perform a full upload (empty updateRanges), not a partial prefix.
+        field.update(1 / 60, view);
+        expect(posAttr.updateRanges).toEqual([]);
+        expect(alphaAttr.updateRanges).toEqual([]);
+        expect(sizeAttr.updateRanges).toEqual([]);
+      } finally {
+        field.dispose();
+        texture.dispose();
+      }
+    });
+
+    it("blocks sceneLoop scheduling during webglcontextlost and resumes once context is restored", () => {
+      let contextLost = false;
+      let nextFrameId = 1;
+      const frames = new Map<number, FrameRequestCallback>();
+      const onTick = vi.fn();
+      const onResume = vi.fn();
+
+      const loop = createSceneRenderLoop({
+        isHidden: () => contextLost,
+        shouldContinue: () => true,
+        onTick,
+        onResume,
+        requestFrame: (cb) => {
+          const id = nextFrameId++;
+          frames.set(id, cb);
+          return id;
+        },
+        cancelFrame: (id) => {
+          frames.delete(id);
+        },
+      });
+
+      loop.start();
+      expect(onTick).toHaveBeenCalledTimes(1);
+      expect(frames.size).toBe(1);
+
+      // Context lost: cancels pending rAF and rejects requestRender/syncMotion restarts.
+      contextLost = true;
+      loop.handleVisibilityChange();
+      expect(frames.size).toBe(0);
+      loop.requestRender();
+      loop.syncMotion();
+      expect(frames.size).toBe(0);
+
+      // Context restored: calls onResume and schedules a clean redraw.
+      contextLost = false;
+      loop.handleVisibilityChange();
+      expect(onResume).toHaveBeenCalledTimes(1);
+      expect(frames.size).toBe(1);
+      loop.dispose();
+    });
+
+    it("updates works card uHover immediately on setHovered under reducedMotion without a 1-frame lag", () => {
+      const origGetContext = Object.getOwnPropertyDescriptor(
+        HTMLCanvasElement.prototype,
+        "getContext",
+      );
+      const mockCtx = {
+        beginPath: vi.fn(),
+        clip: vi.fn(),
+        clearRect: vi.fn(),
+        closePath: vi.fn(),
+        fill: vi.fn(),
+        fillRect: vi.fn(),
+        fillText: vi.fn(),
+        lineTo: vi.fn(),
+        measureText: vi.fn((text: string) => ({ width: text.length * 10 })),
+        moveTo: vi.fn(),
+        quadraticCurveTo: vi.fn(),
+        restore: vi.fn(),
+        save: vi.fn(),
+        stroke: vi.fn(),
+      };
+      Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+        configurable: true,
+        value: vi.fn(() => mockCtx),
+      });
+
+      try {
+        const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 100);
+        camera.position.set(0, 0, 12);
+        camera.lookAt(0, 0, 0);
+        camera.updateMatrixWorld(true);
+        const cards = createWorksOrbitCards({
+          theme: "night",
+          works: [
+            {
+              slug: "alpha",
+              name: "Alpha",
+              description: "Test A",
+              kind: "App",
+              avatarUrl: "",
+              liveUrl: "https://a.example.com",
+              githubUrl: "https://github.com/a/a",
+            },
+            {
+              slug: "beta",
+              name: "Beta",
+              description: "Test B",
+              kind: "App",
+              avatarUrl: "",
+              liveUrl: "https://b.example.com",
+              githubUrl: "https://github.com/b/b",
+            },
+          ],
+        });
+        const glassMeshes = (cards.group.children as THREE.Group[]).map(
+          (g) =>
+            g.children.find((c) => c.name.startsWith("work-card-glass-")) as THREE.Mesh<
+              THREE.PlaneGeometry,
+              THREE.ShaderMaterial
+            >,
+        );
+
+        cards.update({
+          camera,
+          center: new THREE.Vector3(),
+          delta: 0,
+          elapsed: 0,
+          layout: "case",
+          pointerNdc: new THREE.Vector2(),
+          reducedMotion: true,
+          viewport: { width: 1440, height: 900 },
+          visible: true,
+        });
+        expect(glassMeshes[0]!.material.uniforms.uHover.value).toBe(0);
+        expect(glassMeshes[1]!.material.uniforms.uHover.value).toBe(0);
+
+        // Hover enter takes effect immediately before renderSceneFrame (no second update needed).
+        cards.setHovered({ action: "live", slug: "alpha", url: "https://a.example.com" });
+        expect(glassMeshes[0]!.material.uniforms.uHover.value).toBe(1);
+        expect(glassMeshes[1]!.material.uniforms.uHover.value).toBe(0);
+
+        // Hover switch updates both cards immediately.
+        cards.setHovered({ action: "live", slug: "beta", url: "https://b.example.com" });
+        expect(glassMeshes[0]!.material.uniforms.uHover.value).toBe(0);
+        expect(glassMeshes[1]!.material.uniforms.uHover.value).toBe(1);
+
+        // Pointerleave / clear removes stale highlight immediately.
+        cards.setHovered(null);
+        expect(glassMeshes[0]!.material.uniforms.uHover.value).toBe(0);
+        expect(glassMeshes[1]!.material.uniforms.uHover.value).toBe(0);
+
+        cards.dispose();
+      } finally {
+        if (origGetContext) {
+          Object.defineProperty(HTMLCanvasElement.prototype, "getContext", origGetContext);
+        }
+      }
     });
   });
 });

@@ -24,6 +24,13 @@ const sceneState = {
   mobiusSetOpacity: null as ReturnType<typeof vi.fn> | null,
   onControlConstruct: null as (() => void) | null,
   sceneDispose: vi.fn(),
+  invalidateBuffers: vi.fn(),
+  contextLost: false,
+  webglAvailable: true,
+  onContextLost: null as (() => void) | null,
+  onContextRestored: null as (() => void) | null,
+  raycastGeoEnabled: false,
+  raycastIntersectHit: false,
   // Frame loop controls for tests that drive `tick` by hand.
   delta: 0,
   elapsed: 0,
@@ -131,7 +138,7 @@ function installSceneMocks(
     NormalBlending: 2,
     Raycaster: class Raycaster {
       intersectObject() {
-        return [];
+        return sceneState.raycastIntersectHit ? [{}] : [];
       }
       setFromCamera() {}
     },
@@ -202,14 +209,20 @@ function installSceneMocks(
     setPixelRatio: vi.fn(),
   };
   vi.doMock("@/composables/useThreeScene", () => ({
-    useThreeScene: () => ({
-      camera,
-      dispose: sceneState.sceneDispose,
-      render: sceneState.render,
-      renderer,
-      resize: vi.fn(),
-      scene,
-    }),
+    useThreeScene: (opts?: { onContextLost?: () => void; onContextRestored?: () => void }) => {
+      sceneState.onContextLost = opts?.onContextLost ?? null;
+      sceneState.onContextRestored = opts?.onContextRestored ?? null;
+      return {
+        camera,
+        dispose: sceneState.sceneDispose,
+        isContextLost: () => sceneState.contextLost,
+        isWebGLAvailable: sceneState.webglAvailable,
+        render: sceneState.render,
+        renderer,
+        resize: vi.fn(),
+        scene,
+      };
+    },
   }));
 
   const disposableGeometry = (kind: "hypercube" | "mobius") => {
@@ -244,6 +257,7 @@ function installSceneMocks(
     useStarField: () => ({
       dispose: vi.fn(),
       group: createTransformGroup(),
+      invalidateBuffers: sceneState.invalidateBuffers,
       setColor: vi.fn(),
       setOpacity: vi.fn(),
       setWarpIntensity: sceneState.setWarpIntensity,
@@ -287,7 +301,7 @@ function installSceneMocks(
     resolveScenePointerDownAction: () => "none",
     shouldRunSceneHoverRaycast: () => false,
     shouldRunWorksHoverPick: () => false,
-    shouldRaycastSceneGeometry: () => false,
+    shouldRaycastSceneGeometry: () => sceneState.raycastGeoEnabled,
     supportsWorksOrbitViewport: () => true,
   }));
   vi.doMock("@/content/works", () => ({ getWorkProjects: () => [] }));
@@ -349,6 +363,12 @@ describe("ThreeSceneCanvas lifecycle", () => {
     sceneState.mobiusGroup = null;
     sceneState.mobiusSetOpacity = null;
     sceneState.onControlConstruct = null;
+    sceneState.contextLost = false;
+    sceneState.webglAvailable = true;
+    sceneState.onContextLost = null;
+    sceneState.onContextRestored = null;
+    sceneState.raycastGeoEnabled = false;
+    sceneState.raycastIntersectHit = false;
     sceneState.delta = 0;
     sceneState.elapsed = 0;
   });
@@ -672,6 +692,118 @@ describe("ThreeSceneCanvas lifecycle", () => {
       frames.step(settledBaseMs + 10);
       expect(sceneState.render).toHaveBeenCalledTimes(2);
       expect(frames.pendingCount()).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
+  }, 15_000);
+
+  it("blocks rAF scheduling during webglcontextlost and invalidates star buffers on restore (P1-1)", async () => {
+    const frames = installFrameQueue();
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    const { store, theme } = installSceneMocks(controlsModule);
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      await flushPromises();
+      expect(frames.pendingCount()).toBe(1);
+
+      // Context lost cancels scheduled rAF and blocks requestRender / syncMotion restarts.
+      sceneState.contextLost = true;
+      sceneState.onContextLost?.();
+      expect(frames.pendingCount()).toBe(0);
+
+      sceneState.render.mockClear();
+      window.dispatchEvent(new Event("resize"));
+      theme.value = "day";
+      store.isFocusing = true;
+      await nextTick();
+      expect(frames.pendingCount()).toBe(0);
+      expect(sceneState.render).not.toHaveBeenCalled();
+
+      // Context restored triggers full starField buffer invalidation and resumes rendering.
+      sceneState.contextLost = false;
+      sceneState.onContextRestored?.();
+      expect(sceneState.invalidateBuffers).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(performance.now());
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+    } finally {
+      wrapper.unmount();
+    }
+  }, 15_000);
+
+  it("requests a redraw on Home roam pointermove and bypasses 30Hz hover throttle under prefers-reduced-motion (P1-2)", async () => {
+    const frames = installFrameQueue();
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    installSceneMocks(controlsModule);
+    sceneState.raycastGeoEnabled = true;
+    sceneState.raycastIntersectHit = true;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      await flushPromises();
+      expect(frames.pendingCount()).toBe(0);
+
+      sceneState.render.mockClear();
+      wrapper.element.dispatchEvent(new Event("pointermove"));
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(performance.now());
+      expect(sceneState.render).toHaveBeenCalledTimes(1);
+      expect(frames.pendingCount()).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
+  }, 15_000);
+
+  it("clamps huge delta spikes before updating geometry rotation (P1-3)", async () => {
+    const frames = installFrameQueue();
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    installSceneMocks(controlsModule);
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      await flushPromises();
+      const rotBeforeY = sceneState.hypercubeGroup!.rotation.y;
+      sceneState.delta = 5.0;
+      sceneState.elapsed = 5.0;
+      frames.step(performance.now());
+      expect(sceneState.hypercubeGroup!.rotation.y - rotBeforeY).toBeCloseTo(0.1 * 0.1, 6);
+    } finally {
+      wrapper.unmount();
+    }
+  }, 15_000);
+
+  it("disposes and nulls threeScene when WebGL is unavailable so watchers never trigger lazy loads (P2-1)", async () => {
+    const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
+    const { store } = installSceneMocks(controlsModule);
+    sceneState.webglAvailable = false;
+    const constructSpy = vi.fn();
+    sceneState.onControlConstruct = constructSpy;
+
+    const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
+    const wrapper = mount(ThreeSceneCanvas);
+    try {
+      await flushPromises();
+      expect(sceneState.sceneDispose).toHaveBeenCalledTimes(1);
+
+      store.isFocusing = true;
+      store.homeExperience = "collect";
+      await nextTick();
+      controlsModule.resolve({ TrackballControls: MockTrackballControls });
+      await flushPromises();
+
+      expect(constructSpy).not.toHaveBeenCalled();
+      expect(sceneState.render).not.toHaveBeenCalled();
     } finally {
       wrapper.unmount();
     }

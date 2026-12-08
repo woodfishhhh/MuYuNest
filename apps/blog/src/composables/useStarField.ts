@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+import { clampSceneDelta } from "@/components/scene/scene-frame-budget";
 import { createHomeStarMotion, HOME_STAR_SEED, HOME_STAR_SETTINGS } from "./home-star-motion";
 import type { StarClockView } from "./star-clock";
 import { createStarClusters, type ClusterSettings } from "./star-clusters";
@@ -54,6 +55,7 @@ export interface StarField {
   setWarpIntensity: (value: number) => void;
   setLens: (center: THREE.Vector2, strength: number, aspect: number) => void;
   setCollectMode: (active: boolean, reducedMotion?: boolean) => void;
+  invalidateBuffers?: () => void;
   update: (delta: number, view?: StarClockView) => void;
   dispose: () => void;
 }
@@ -155,7 +157,19 @@ export function useStarField(
       reducedMotion = reduced;
       collectActive = active;
     },
-    update(delta, view) {
+    invalidateBuffers() {
+      if (clusters && "markSourceDirty" in clusters) {
+        clusters.markSourceDirty();
+      }
+      positionAttribute.clearUpdateRanges();
+      opacityAttribute.clearUpdateRanges();
+      sizeAttribute.clearUpdateRanges();
+      positionAttribute.needsUpdate = true;
+      opacityAttribute.needsUpdate = true;
+      sizeAttribute.needsUpdate = true;
+    },
+    update(rawDelta, view) {
+      const delta = clampSceneDelta(rawDelta);
       const magnitude = Math.abs(warpIntensity);
       if (!reducedMotion) group.rotation.z -= delta * (1 / 55 + magnitude / 20);
       starUniforms.uWarpFade.value = Math.min(1, magnitude * STAR_WRAP_FADE_GAIN);

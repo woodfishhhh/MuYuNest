@@ -114,6 +114,12 @@ watch(() => props.collect, value => { if (!value) release(); });
 onMounted(() => {
   try {
     scene = useThreeScene({ canvas: canvas.value!, width: 1, height: 1 });
+    if (scene.isWebGLAvailable === false) {
+      scene.dispose();
+      scene = undefined;
+      emit("error", "3D 预览未能启动，请检查浏览器是否启用了 WebGL。");
+      return;
+    }
     scene.camera.position.set(0, 0, 10); scene.camera.lookAt(0, 0, 0);
     texture = createCircleTexture(); stars = useStarField(texture, 5000, null);
     points = stars.group.children[0] as THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;

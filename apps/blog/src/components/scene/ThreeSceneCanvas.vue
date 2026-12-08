@@ -38,6 +38,7 @@ import {
 } from "@/components/scene/scene-interaction";
 import {
   CALM_SCENE_FRAME_INTERVAL,
+  clampSceneDelta,
   createAdaptivePixelRatio,
   getScenePixelRatioCap,
   shouldSkipSceneFrame,
@@ -248,6 +249,8 @@ async function ensureTrackballControls() {
       sceneLoop?.syncMotion();
       sceneLoop?.requestRender();
     }
+  } catch (error) {
+    console.error("TrackballControls failed to load", error);
   } finally {
     controlsLoading = false;
   }
@@ -677,7 +680,7 @@ async function ensureHomeCardFlight() {
 }
 
 function renderSceneFrame() {
-  if (!threeScene) return;
+  if (!threeScene || threeScene.isContextLost?.()) return;
   const { camera, renderer, scene } = threeScene;
   if (!worksOrbitCards?.group.visible) {
     camera.layers.set(0);
@@ -750,8 +753,16 @@ function handlePointerMove(event: PointerEvent) {
     event.stopPropagation();
     worksOrbitCards.drag(pointer);
   }
-  if (prefersReducedMotion && (store.mode === "works" || homeFlightVisible.value))
+  const canHoverGeo = shouldRaycastSceneGeometry(
+    store.mode,
+    store.worksViewMode,
+    store.isFocusing,
+    isMobile.value,
+    store.homeExperience,
+  );
+  if (prefersReducedMotion && (store.mode === "works" || homeFlightVisible.value || canHoverGeo)) {
     sceneLoop?.requestRender();
+  }
 }
 
 function syncWorksMagneticPointerTarget(hit: ReturnType<WorksOrbitCards["pick"]>) {
@@ -954,18 +965,24 @@ onMounted(() => {
     transparentBackground: true,
     width: w,
     onContextLost: () => {
-      sceneLoop?.pause();
+      sceneLoop?.handleVisibilityChange();
     },
     onContextRestored: () => {
       if (sceneDisposed || !threeScene) return;
+      starField?.invalidateBuffers?.();
       applyThemeImmediate(theme.value);
       worksOrbitCards?.setTheme(theme.value);
       worksPickStateDirty = true;
+      sceneLoop?.handleVisibilityChange();
       sceneLoop?.syncMotion();
       sceneLoop?.requestRender();
     },
   });
-  if (threeScene.isWebGLAvailable === false) return;
+  if (threeScene.isWebGLAvailable === false) {
+    threeScene.dispose();
+    threeScene = null;
+    return;
+  }
 
   adaptivePixelRatio = createAdaptivePixelRatio(getScenePixelRatioCap(window.devicePixelRatio));
   calmRouteSince = performance.now() / 1000;
@@ -1012,18 +1029,19 @@ onMounted(() => {
   sceneTimer.connect(document);
 
   function tick(timestamp?: number) {
-    if (!threeScene || !starField || !sceneTimer) return;
+    if (!threeScene || threeScene.isContextLost?.() || !starField || !sceneTimer) return;
     const now = (timestamp ?? performance.now()) / 1000;
     const frameInterval = getSceneFrameInterval(now);
     if (shouldSkipSceneFrame(now, lastRenderedAt, frameInterval)) return;
     lastRenderedAt = now;
 
     sceneTimer.update(timestamp);
-    const delta = sceneTimer.getDelta();
+    const rawDelta = sceneTimer.getDelta();
+    const delta = clampSceneDelta(rawDelta);
     const elapsed = sceneTimer.getElapsed();
     const frameCapped = frameInterval > 0;
     const nextDpr =
-      frameCapped || lastFrameWasCapped ? null : (adaptivePixelRatio?.sample(delta) ?? null);
+      frameCapped || lastFrameWasCapped ? null : (adaptivePixelRatio?.sample(rawDelta) ?? null);
     lastFrameWasCapped = frameCapped;
     if (nextDpr !== null) threeScene.renderer.setPixelRatio(nextDpr);
 
@@ -1159,6 +1177,7 @@ onMounted(() => {
 
     const canRaycastGeo =
       activeGeometry &&
+      pointerInsideCanvas &&
       shouldRaycastSceneGeometry(
         store.mode,
         store.worksViewMode,
@@ -1166,7 +1185,10 @@ onMounted(() => {
         isMobile.value,
         store.homeExperience,
       );
-    if (canRaycastGeo && shouldRunSceneHoverRaycast(elapsed, lastGeometryHoverRaycastAt)) {
+    if (
+      canRaycastGeo &&
+      (prefersReducedMotion || shouldRunSceneHoverRaycast(elapsed, lastGeometryHoverRaycastAt))
+    ) {
       lastGeometryHoverRaycastAt = elapsed;
       raycaster.setFromCamera(pointer, threeScene.camera);
       geometryHovered.value = raycaster.intersectObject(activeGeometry.hitMesh).length > 0;
@@ -1189,7 +1211,7 @@ onMounted(() => {
   }
 
   sceneLoop = createSceneRenderLoop({
-    isHidden: () => document.hidden,
+    isHidden: () => document.hidden || Boolean(threeScene?.isContextLost?.()),
     shouldContinue: shouldContinueSceneLoop,
     onTick: tick,
     onResume: () => {

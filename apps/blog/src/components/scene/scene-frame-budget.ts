@@ -1,6 +1,12 @@
 export const SCENE_MAX_PIXEL_RATIO = 2;
 export const CALM_SCENE_FRAME_INTERVAL = 1 / 30;
 export const ADAPTIVE_SAMPLE_WINDOW_SECONDS = 0.75;
+export const MAX_SCENE_DELTA = 0.1;
+
+export function clampSceneDelta(delta: number, maxDelta = MAX_SCENE_DELTA): number {
+  if (!Number.isFinite(delta) || delta <= 0) return 0;
+  return Math.min(delta, maxDelta);
+}
 
 const MIN_PIXEL_RATIO = 1;
 const PIXEL_RATIO_STEP = 0.25;
