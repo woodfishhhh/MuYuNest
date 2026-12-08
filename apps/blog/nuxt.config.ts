@@ -217,7 +217,6 @@ body { background-color: var(--stage-bg); color: var(--stage-fg); margin: 0; }
         "/author/3",
         "/author/4",
         "/friend",
-        "/playground/friend",
         "/1",
         "/2",
         "/3",
