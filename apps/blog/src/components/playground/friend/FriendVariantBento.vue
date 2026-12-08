@@ -12,6 +12,7 @@ const props = defineProps<{
   items: readonly NormalizedFriendItem[];
   allItems: readonly NormalizedFriendItem[];
   searchQuery: string;
+  modalOpen?: boolean;
 }>();
 
 const emit = defineEmits<{

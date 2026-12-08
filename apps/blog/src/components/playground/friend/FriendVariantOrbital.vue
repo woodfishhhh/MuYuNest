@@ -11,6 +11,7 @@ const props = defineProps<{
   items: readonly NormalizedFriendItem[];
   allItems: readonly NormalizedFriendItem[];
   searchQuery: string;
+  modalOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -96,7 +97,16 @@ function isEditable(target: EventTarget | null) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.metaKey || event.ctrlKey || event.altKey || isEditable(event.target)) return;
+  if (
+    event.isComposing ||
+    props.modalOpen ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    isEditable(event.target)
+  ) {
+    return;
+  }
   if (event.key === "ArrowRight") {
     event.preventDefault();
     stepNode(1);
@@ -136,126 +146,128 @@ const offlineCount = computed(() => props.allItems.filter((item) => item.offline
       </div>
 
       <div class="orb__canvas" role="region" aria-label="交互式友链星轨图">
-        <svg
-          class="orb__svg"
-          :viewBox="`0 0 ${ORBITAL_VIEWBOX.width} ${ORBITAL_VIEWBOX.height}`"
-          preserveAspectRatio="xMidYMid meet"
-          aria-hidden="true"
-        >
-          <defs>
-            <radialGradient id="fp-orb-core-glow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22" />
-              <stop offset="55%" stop-color="var(--accent)" stop-opacity="0.04" />
-              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
-            </radialGradient>
-            <linearGradient id="fp-orb-tether" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.18" />
-              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.88" />
-            </linearGradient>
-          </defs>
+        <div class="orb__plane">
+          <svg
+            class="orb__svg"
+            :viewBox="`0 0 ${ORBITAL_VIEWBOX.width} ${ORBITAL_VIEWBOX.height}`"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id="fp-orb-core-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22" />
+                <stop offset="55%" stop-color="var(--accent)" stop-opacity="0.04" />
+                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="fp-orb-tether" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.18" />
+                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.88" />
+              </linearGradient>
+            </defs>
 
-          <!-- Subtle atmospheric core glow -->
-          <circle
-            :cx="ORBITAL_VIEWBOX.cx"
-            :cy="ORBITAL_VIEWBOX.cy"
-            r="165"
-            fill="url(#fp-orb-core-glow)"
-          />
+            <!-- Subtle atmospheric core glow -->
+            <circle
+              :cx="ORBITAL_VIEWBOX.cx"
+              :cy="ORBITAL_VIEWBOX.cy"
+              r="165"
+              fill="url(#fp-orb-core-glow)"
+            />
 
-          <!-- Precision axes -->
-          <line
-            x1="42"
-            :y1="ORBITAL_VIEWBOX.cy"
-            :x2="ORBITAL_VIEWBOX.width - 42"
-            :y2="ORBITAL_VIEWBOX.cy"
-            class="orb__axis"
-          />
-          <line
-            :x1="ORBITAL_VIEWBOX.cx"
-            y1="28"
-            :x2="ORBITAL_VIEWBOX.cx"
-            :y2="ORBITAL_VIEWBOX.height - 28"
-            class="orb__axis"
-          />
-
-          <!-- Concentric orbital tracks -->
-          <ellipse
-            v-for="ring in ORBITAL_VIEWBOX.rings"
-            :key="ring.id"
-            :cx="ORBITAL_VIEWBOX.cx"
-            :cy="ORBITAL_VIEWBOX.cy"
-            :rx="ring.rx"
-            :ry="ring.ry"
-            class="orb__ring"
-            :class="{
-              'orb__ring--outer': ring.id === 3,
-              'orb__ring--active': activeNode?.ring === ring.id,
-            }"
-          />
-
-          <!-- Active coordinate tether & reticle -->
-          <g v-if="activeNode">
+            <!-- Precision axes -->
+            <line
+              x1="42"
+              :y1="ORBITAL_VIEWBOX.cy"
+              :x2="ORBITAL_VIEWBOX.width - 42"
+              :y2="ORBITAL_VIEWBOX.cy"
+              class="orb__axis"
+            />
             <line
               :x1="ORBITAL_VIEWBOX.cx"
-              :y1="ORBITAL_VIEWBOX.cy"
-              :x2="activeNode.x"
-              :y2="activeNode.y"
-              class="orb__tether"
-              stroke="url(#fp-orb-tether)"
+              y1="28"
+              :x2="ORBITAL_VIEWBOX.cx"
+              :y2="ORBITAL_VIEWBOX.height - 28"
+              class="orb__axis"
             />
-            <circle :cx="activeNode.x" :cy="activeNode.y" r="30" class="orb__reticle" />
-            <circle :cx="activeNode.x" :cy="activeNode.y" r="39" class="orb__reticle-outer" />
-          </g>
-        </svg>
 
-        <!-- Center Core Emblem -->
-        <div class="orb__core" aria-hidden="true">
-          <span class="orb__core-code">WOODFISH</span>
-          <strong class="orb__core-count">{{ String(props.allItems.length).padStart(2, "0") }}</strong>
+            <!-- Concentric orbital tracks -->
+            <ellipse
+              v-for="ring in ORBITAL_VIEWBOX.rings"
+              :key="ring.id"
+              :cx="ORBITAL_VIEWBOX.cx"
+              :cy="ORBITAL_VIEWBOX.cy"
+              :rx="ring.rx"
+              :ry="ring.ry"
+              class="orb__ring"
+              :class="{
+                'orb__ring--outer': ring.id === 3,
+                'orb__ring--active': activeNode?.ring === ring.id,
+              }"
+            />
+
+            <!-- Active coordinate tether & reticle -->
+            <g v-if="activeNode">
+              <line
+                :x1="ORBITAL_VIEWBOX.cx"
+                :y1="ORBITAL_VIEWBOX.cy"
+                :x2="activeNode.x"
+                :y2="activeNode.y"
+                class="orb__tether"
+                stroke="url(#fp-orb-tether)"
+              />
+              <circle :cx="activeNode.x" :cy="activeNode.y" r="30" class="orb__reticle" />
+              <circle :cx="activeNode.x" :cy="activeNode.y" r="39" class="orb__reticle-outer" />
+            </g>
+          </svg>
+
+          <!-- Center Core Emblem -->
+          <div class="orb__core" aria-hidden="true">
+            <span class="orb__core-code">WOODFISH</span>
+            <strong class="orb__core-count">{{ String(props.allItems.length).padStart(2, "0") }}</strong>
+          </div>
+
+          <!-- Orbital Friend Nodes -->
+          <button
+            v-for="node in nodes"
+            :key="node.item.id"
+            type="button"
+            class="orb__node"
+            :class="{
+              'is-active': activeNode?.item.id === node.item.id,
+              'is-offline': node.item.offline,
+              'is-dimmed': hasSearch && !matchedIds.has(node.item.id),
+              'is-matched': hasSearch && matchedIds.has(node.item.id),
+              'label-above': node.yPct > 76,
+            }"
+            :style="{
+              left: `${node.xPct}%`,
+              top: `${node.yPct}%`,
+              '--float-delay': `${node.floatDelaySec}s`,
+              '--float-dur': `${node.floatDurationSec}s`,
+            }"
+            :aria-label="`检视友链 ${node.item.name}`"
+            :aria-pressed="activeNode?.item.id === node.item.id"
+            @mouseenter="selectNode(node.item.id)"
+            @focus="selectNode(node.item.id)"
+            @click="selectNode(node.item.id)"
+          >
+            <span class="orb__node-body">
+              <FriendAvatar
+                :src="node.item.avatar"
+                :name="node.item.name"
+                :initials="node.item.initials"
+                :size="node.ring === 3 ? 'xs' : 'sm'"
+                shape="circle"
+                :offline="node.item.offline"
+              />
+              <span
+                class="orb__node-dot"
+                :class="{ 'is-offline': node.item.offline }"
+                aria-hidden="true"
+              />
+            </span>
+            <span class="orb__node-tag">{{ node.item.name }}</span>
+          </button>
         </div>
-
-        <!-- Orbital Friend Nodes -->
-        <button
-          v-for="node in nodes"
-          :key="node.item.id"
-          type="button"
-          class="orb__node"
-          :class="{
-            'is-active': activeNode?.item.id === node.item.id,
-            'is-offline': node.item.offline,
-            'is-dimmed': hasSearch && !matchedIds.has(node.item.id),
-            'is-matched': hasSearch && matchedIds.has(node.item.id),
-            'label-above': node.yPct > 76,
-          }"
-          :style="{
-            left: `${node.xPct}%`,
-            top: `${node.yPct}%`,
-            '--float-delay': `${node.floatDelaySec}s`,
-            '--float-dur': `${node.floatDurationSec}s`,
-          }"
-          :aria-label="`检视友链 ${node.item.name}`"
-          :aria-pressed="activeNode?.item.id === node.item.id"
-          @mouseenter="selectNode(node.item.id)"
-          @focus="selectNode(node.item.id)"
-          @click="selectNode(node.item.id)"
-        >
-          <span class="orb__node-body">
-            <FriendAvatar
-              :src="node.item.avatar"
-              :name="node.item.name"
-              :initials="node.item.initials"
-              :size="node.ring === 3 ? 'xs' : 'sm'"
-              shape="circle"
-              :offline="node.item.offline"
-            />
-            <span
-              class="orb__node-dot"
-              :class="{ 'is-offline': node.item.offline }"
-              aria-hidden="true"
-            />
-          </span>
-          <span class="orb__node-tag">{{ node.item.name }}</span>
-        </button>
       </div>
 
       <div class="orb__legend">
@@ -438,14 +450,21 @@ const offlineCount = computed(() => props.allItems.filter((item) => item.offline
 .orb__canvas {
   position: relative;
   width: 100%;
-  aspect-ratio: 920 / 610;
-  min-height: 430px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--fp-border);
   border-radius: 24px;
   background: var(--fp-glass);
   backdrop-filter: blur(22px);
   box-shadow: var(--fp-shadow);
   overflow: hidden;
+}
+
+.orb__plane {
+  position: relative;
+  width: min(100%, 820px);
+  aspect-ratio: 920 / 680;
 }
 
 .orb__svg {
@@ -985,10 +1004,6 @@ const offlineCount = computed(() => props.allItems.filter((item) => item.offline
     grid-template-columns: 1fr;
   }
 
-  .orb__canvas {
-    min-height: 360px;
-  }
-
   .orb__rail {
     max-height: 168px;
   }
@@ -1002,9 +1017,11 @@ const offlineCount = computed(() => props.allItems.filter((item) => item.offline
   }
 
   .orb__canvas {
-    aspect-ratio: 4 / 3.4;
-    min-height: 300px;
     border-radius: 18px;
+  }
+
+  .orb__plane {
+    width: 100%;
   }
 
   .orb__core {

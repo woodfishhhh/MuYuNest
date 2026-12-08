@@ -26,9 +26,11 @@ const { theme, initializeTheme, toggleThemeAt } = useTheme();
 const activeVariant = shallowRef<FriendVariantId>(parseVariantQuery(route.query.v));
 const searchQuery = shallowRef("");
 const applyDrawerOpen = shallowRef(false);
+const spatialOverviewOpen = shallowRef(false);
 const loading = shallowRef(true);
 const allItems = shallowRef<NormalizedFriendItem[]>([]);
 
+const anyOverlayOpen = computed(() => applyDrawerOpen.value || spatialOverviewOpen.value);
 const filteredItems = computed(() => filterFriendItems(allItems.value, searchQuery.value));
 const activeMeta = computed(
   () => FRIEND_VARIANTS.find((v) => v.id === activeVariant.value) ?? FRIEND_VARIANTS[0]!,
@@ -46,6 +48,7 @@ watch(
 
 function selectVariant(next: FriendVariantId) {
   if (activeVariant.value === next && String(route.query.v ?? "") === String(next)) return;
+  spatialOverviewOpen.value = false;
   activeVariant.value = next;
   void router.replace({
     query: {
@@ -71,7 +74,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     event.ctrlKey ||
     event.altKey ||
     event.isComposing ||
-    applyDrawerOpen.value ||
+    anyOverlayOpen.value ||
     isEditable(event.target)
   ) {
     return;
@@ -175,6 +178,7 @@ onBeforeUnmount(() => {
           :items="filteredItems"
           :all-items="allItems"
           :search-query="searchQuery"
+          :modal-open="anyOverlayOpen"
           @open-apply="applyDrawerOpen = true"
         />
         <FriendVariantEditorial
@@ -183,6 +187,7 @@ onBeforeUnmount(() => {
           :items="filteredItems"
           :all-items="allItems"
           :search-query="searchQuery"
+          :modal-open="anyOverlayOpen"
           @open-apply="applyDrawerOpen = true"
         />
         <FriendVariantBento
@@ -191,6 +196,7 @@ onBeforeUnmount(() => {
           :items="filteredItems"
           :all-items="allItems"
           :search-query="searchQuery"
+          :modal-open="anyOverlayOpen"
           @open-apply="applyDrawerOpen = true"
         />
         <FriendVariantSpatial
@@ -199,7 +205,9 @@ onBeforeUnmount(() => {
           :items="filteredItems"
           :all-items="allItems"
           :search-query="searchQuery"
+          :modal-open="applyDrawerOpen"
           @open-apply="applyDrawerOpen = true"
+          @update:overlay-open="spatialOverviewOpen = $event"
         />
       </Transition>
     </div>
@@ -256,6 +264,7 @@ onBeforeUnmount(() => {
   --fp-topbar-bg: rgba(5, 5, 16, 0.72);
 
   position: relative;
+  isolation: isolate;
   min-height: 100dvh;
   width: 100%;
   background: var(--stage-bg);
@@ -294,7 +303,7 @@ onBeforeUnmount(() => {
 .friend-lab__atmosphere {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   background:
     radial-gradient(ellipse 66% 44% at 12% 0%, rgba(138, 178, 255, 0.095), transparent 64%),
@@ -452,10 +461,10 @@ onBeforeUnmount(() => {
   color: var(--stage-fg);
 }
 
-/* Main Stage with generous bottom padding so floating dock never overlaps content */
+/* Main Stage with generous bottom padding so floating dock never overlaps content.
+   Intentionally omit z-index so child fixed modals participate in .friend-lab's stacking context above topbar/dock. */
 .friend-lab__stage {
   position: relative;
-  z-index: 1;
   padding: clamp(24px, 3.2vw, 40px) clamp(16px, 3.2vw, 40px) 120px;
 }
 

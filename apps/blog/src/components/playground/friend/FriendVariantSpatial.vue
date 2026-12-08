@@ -7,10 +7,12 @@ const props = defineProps<{
   items: readonly NormalizedFriendItem[];
   allItems: readonly NormalizedFriendItem[];
   searchQuery: string;
+  modalOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
   openApply: [];
+  "update:overlayOpen": [open: boolean];
 }>();
 
 const activeIndex = shallowRef(0);
@@ -19,9 +21,20 @@ const copiedUrl = shallowRef(false);
 const isCompact = shallowRef(false);
 
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
+let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
 let lastWheelTime = 0;
+let activePointerId: number | null = null;
 let dragStartX: number | null = null;
 let dragConsumed = false;
+let suppressNextClick = false;
+
+watch(
+  overviewOpen,
+  (open) => {
+    emit("update:overlayOpen", open);
+  },
+  { immediate: true },
+);
 
 watch(
   () => props.items,
@@ -102,7 +115,7 @@ function cardTransformStyle(offset: number): Record<string, string> {
 }
 
 function onWheel(event: WheelEvent) {
-  if (overviewOpen.value || total.value <= 1) return;
+  if (overviewOpen.value || props.modalOpen || total.value <= 1) return;
   const primaryDelta =
     Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
   if (Math.abs(primaryDelta) < 12) return;
@@ -113,24 +126,79 @@ function onWheel(event: WheelEvent) {
   step(primaryDelta > 0 ? 1 : -1);
 }
 
+function clearSuppressClickTimer() {
+  if (suppressClickTimer) {
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = null;
+  }
+}
+
 function onPointerDown(event: PointerEvent) {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
   if ((event.target as HTMLElement | null)?.closest("a, button")) return;
+  clearSuppressClickTimer();
+  activePointerId = event.pointerId;
   dragStartX = event.clientX;
   dragConsumed = false;
+  suppressNextClick = false;
+  const stage = event.currentTarget as HTMLElement | null;
+  if (stage?.setPointerCapture) {
+    try {
+      stage.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture may be unavailable in synthetic environments
+    }
+  }
 }
 
 function onPointerMove(event: PointerEvent) {
-  if (dragStartX === null || dragConsumed) return;
+  if (activePointerId !== event.pointerId || dragStartX === null || dragConsumed) return;
   const dx = event.clientX - dragStartX;
   if (Math.abs(dx) >= 48) {
     dragConsumed = true;
+    suppressNextClick = true;
     step(dx < 0 ? 1 : -1);
   }
 }
 
-function onPointerUp() {
+function resetDragState(event?: PointerEvent) {
+  if (event && activePointerId !== null && event.pointerId !== activePointerId) return;
+  if (event && activePointerId !== null) {
+    const stage = event.currentTarget as HTMLElement | null;
+    if (stage?.releasePointerCapture) {
+      try {
+        if (stage.hasPointerCapture?.(activePointerId)) {
+          stage.releasePointerCapture(activePointerId);
+        }
+      } catch {
+        // Ignore release errors when capture was already lost
+      }
+    }
+  }
+  const hadConsumed = dragConsumed;
+  activePointerId = null;
   dragStartX = null;
   dragConsumed = false;
+  if (hadConsumed) {
+    clearSuppressClickTimer();
+    suppressClickTimer = setTimeout(() => {
+      suppressNextClick = false;
+      suppressClickTimer = null;
+    }, 80);
+  }
+}
+
+function onStageClickCapture(event: MouseEvent) {
+  if (!suppressNextClick) return;
+  suppressNextClick = false;
+  clearSuppressClickTimer();
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function onSideCardClick(offset: number, idx: number) {
+  if (offset === 0 || suppressNextClick) return;
+  jumpTo(idx);
 }
 
 async function copyActiveLink() {
@@ -158,11 +226,17 @@ function isEditable(target: EventTarget | null) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return;
   if (overviewOpen.value) {
-    if (event.key === "Escape") overviewOpen.value = false;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      overviewOpen.value = false;
+    }
     return;
   }
-  if (event.metaKey || event.ctrlKey || event.altKey || isEditable(event.target)) return;
+  if (props.modalOpen || event.metaKey || event.ctrlKey || event.altKey || isEditable(event.target)) {
+    return;
+  }
   if (event.key === "ArrowRight") {
     event.preventDefault();
     step(1);
@@ -186,6 +260,12 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", updateViewport);
   window.removeEventListener("keydown", onKeydown);
   if (copyTimer) clearTimeout(copyTimer);
+  clearSuppressClickTimer();
+  activePointerId = null;
+  dragStartX = null;
+  dragConsumed = false;
+  suppressNextClick = false;
+  emit("update:overlayOpen", false);
 });
 </script>
 
@@ -219,8 +299,10 @@ onBeforeUnmount(() => {
       @wheel="onWheel"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
+      @pointerup="resetDragState"
+      @pointercancel="resetDragState"
+      @lostpointercapture="resetDragState"
+      @click.capture="onStageClickCapture"
     >
       <div class="deck__horizon-glow" aria-hidden="true" />
 
@@ -243,7 +325,7 @@ onBeforeUnmount(() => {
             'is-offline': entry.item.offline,
           }"
           :style="cardTransformStyle(entry.offset)"
-          @click="entry.offset !== 0 && jumpTo(entry.idx)"
+          @click="onSideCardClick(entry.offset, entry.idx)"
         >
           <div class="deck__card-top">
             <span class="deck__card-idx">{{ entry.item.indexLabel }}</span>
@@ -816,7 +898,7 @@ onBeforeUnmount(() => {
 .deck__modal {
   position: fixed;
   inset: 0;
-  z-index: 55;
+  z-index: 70;
   display: flex;
   align-items: center;
   justify-content: center;

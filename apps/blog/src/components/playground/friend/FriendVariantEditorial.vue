@@ -11,6 +11,7 @@ const props = defineProps<{
   items: readonly NormalizedFriendItem[];
   allItems: readonly NormalizedFriendItem[];
   searchQuery: string;
+  modalOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -66,8 +67,34 @@ function isEditable(target: EventTarget | null) {
   );
 }
 
+function isInteractiveElement(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false;
+  return Boolean(
+    target.closest(
+      'a, button, summary, input, textarea, select, [role="button"], [role="tab"], [role="link"]',
+    ),
+  );
+}
+
+function onTableFocusOut(event: FocusEvent) {
+  const container = event.currentTarget as HTMLElement | null;
+  const nextTarget = event.relatedTarget as Node | null;
+  if (!container || !nextTarget || !container.contains(nextTarget)) {
+    hoveringList.value = false;
+  }
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.metaKey || event.ctrlKey || event.altKey || isEditable(event.target)) return;
+  if (
+    event.isComposing ||
+    props.modalOpen ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    isEditable(event.target)
+  ) {
+    return;
+  }
   const count = visibleItems.value.length;
   if (count === 0) return;
 
@@ -80,6 +107,9 @@ function onKeydown(event: KeyboardEvent) {
     hoveringList.value = true;
     focusedIndex.value = (focusedIndex.value - 1 + count) % count;
   } else if (event.key === "Enter" && hoveringList.value) {
+    if (isInteractiveElement(event.target) || isInteractiveElement(document.activeElement)) {
+      return;
+    }
     const current = activeItem.value;
     if (current?.safeHref) {
       event.preventDefault();
@@ -140,6 +170,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <div
         class="ed__table-wrap"
         @mouseleave="hoveringList = false"
+        @focusout="onTableFocusOut"
       >
         <div class="ed__col-head" aria-hidden="true">
           <span>NO.</span>

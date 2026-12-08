@@ -67,7 +67,7 @@ function submitApplication() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (props.open && event.key === "Escape") {
+  if (props.open && !event.isComposing && event.key === "Escape") {
     emit("close");
   }
 }
