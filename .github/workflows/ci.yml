@@ -98,7 +98,7 @@ jobs:
     timeout-minutes: 15
     concurrency:
       group: blog-ci-contract-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -134,7 +134,7 @@ jobs:
     timeout-minutes: 15
     concurrency:
       group: blog-ci-api-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
         working-directory: services/api
@@ -177,7 +177,7 @@ jobs:
     timeout-minutes: 25
     concurrency:
       group: blog-ci-verify-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     steps:
       - name: Checkout
@@ -199,6 +199,14 @@ jobs:
           --filter @woodfish-nest/blog-web...
           --filter @woodfish-nest/content-tools...
 
+      - name: Restore incremental content-tools render cache
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/woodfish-content
+          key: content-tools-render-v1-${{ hashFiles('apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'packages/content-tools/src/**', 'packages/content-tools/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            content-tools-render-v1-
+
       - name: Restore generated content cache
         id: content-cache
         uses: actions/cache@v6
@@ -213,10 +221,7 @@ jobs:
             apps/blog/public/content-assets
             apps/blog/public/imported-assets
             apps/blog/public/remote-assets
-            node_modules/.cache/woodfish-content
-          key: content-gen-v3-${{ hashFiles('apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'apps/blog/content/source/blog/source/_data/**', 'apps/blog/content/source/blog/_config.yml', 'packages/content-tools/src/**', 'packages/content-tools/package.json') }}
-          restore-keys: |
-            content-gen-v3-
+          key: content-gen-v4-${{ hashFiles('package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'apps/blog/package.json', 'apps/blog/content/source/myblog/**', 'apps/blog/content/posts/**', 'apps/blog/content/source/blog/source/_data/**', 'apps/blog/content/source/blog/_config.yml', 'apps/blog/public/content/**', 'apps/blog/public/content-assets/**', 'apps/blog/public/imported-assets/**', 'apps/blog/public/remote-assets/**', 'packages/content-tools/src/**', 'packages/content-tools/package.json') }}
 
       - name: Generate content
         if: steps.content-cache.outputs.cache-hit != 'true'

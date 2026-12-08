@@ -133,10 +133,21 @@ function countIndent(line) {
   return indent;
 }
 
+const ALLOWED_TOP_SECTIONS = new Set([
+  "settings",
+  "overrides",
+  "patchedDependencies",
+  "importers",
+  "packages",
+  "snapshots",
+]);
+
 /**
  * Parse a pnpm v9 lockfile into structured sections suitable for exact
  * importer transitive dependency closure comparison.
- * Returns null if the lockfile is malformed or an unsupported major version.
+ * Returns null if the lockfile is malformed, contains unrecognized top-level
+ * sections or unsupported nested patchedDependencies, or uses an unsupported
+ * major version (triggers fail-safe full rebuild/deploy).
  */
 export function parsePnpmLockfile(content) {
   if (typeof content !== "string" || !content.trim()) return null;
@@ -193,12 +204,24 @@ export function parsePnpmLockfile(content) {
       if (!kv) return null;
 
       if (kv.key === "lockfileVersion") {
+        if (!kv.value) return null;
         lockfileVersion = unquoteYamlScalar(kv.value);
         topSection = null;
+      } else if (ALLOWED_TOP_SECTIONS.has(kv.key)) {
+        if (kv.value && kv.value !== "{}") {
+          return null;
+        }
+        topSection = kv.value === "{}" ? null : kv.key;
       } else {
-        topSection = kv.key;
+        // Unknown top-level section (e.g. catalogs, pnpmfileChecksum,
+        // packageExtensionsChecksum) -> fail safe.
+        return null;
       }
       continue;
+    }
+
+    if (topSection === null) {
+      return null;
     }
 
     if (topSection === "settings") {
@@ -211,9 +234,10 @@ export function parsePnpmLockfile(content) {
       continue;
     }
 
-    if (topSection === "patchedDependencies" && indent === 2) {
+    if (topSection === "patchedDependencies") {
+      if (indent !== 2) return null;
       const kv = parseYamlKeyValue(line);
-      if (!kv) return null;
+      if (!kv || !kv.value || kv.value === "{}") return null;
       patchedDependencies.set(kv.key, unquoteYamlScalar(kv.value));
       continue;
     }
@@ -260,6 +284,8 @@ export function parsePnpmLockfile(content) {
             currentImporterDep.version = unquoteYamlScalar(kv.value);
           }
         }
+      } else {
+        return null;
       }
       continue;
     }
@@ -273,6 +299,8 @@ export function parsePnpmLockfile(content) {
         currentPackageLines = [line.trimEnd()];
       } else if (currentPackageLines) {
         currentPackageLines.push(line.trimEnd());
+      } else {
+        return null;
       }
       continue;
     }
@@ -304,6 +332,8 @@ export function parsePnpmLockfile(content) {
             });
           }
         }
+      } else {
+        return null;
       }
     }
   }
@@ -938,7 +968,16 @@ export function detectGitChanges({
   }
 
   const diffOut = runGit(
-    ["diff", "--name-only", "--no-renames", refs.baseRef, refs.headRef],
+    [
+      "-c",
+      "core.quotepath=false",
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      refs.baseRef,
+      refs.headRef,
+    ],
     { cwd, allowFailure: true },
   );
   if (diffOut === null) {
@@ -948,10 +987,7 @@ export function detectGitChanges({
     });
   }
 
-  const changedFiles = diffOut
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const changedFiles = diffOut.split("\0").filter(Boolean);
 
   const readAtRef = (ref) => (repoFile) =>
     runGit(["show", `${ref}:${repoFile}`], { cwd, allowFailure: true });

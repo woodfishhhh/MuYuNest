@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -191,6 +193,148 @@ describe("scripts/ci/detect-changes.mjs", () => {
         TARGET_IMPORTERS.imageBed,
       );
       expect(res.changed).toBe(true);
+    });
+
+    it("fails safe on unrecognized top-level YAML sections (catalogs, pnpmfileChecksum, packageExtensionsChecksum)", () => {
+      const extraSections = [
+        "\ncatalogs:\n  default:\n    vue: 3.5.34\n",
+        "\npnpmfileChecksum: sha256-deadbeef\n",
+        "\npackageExtensionsChecksum: sha256-cafebabe\n",
+      ];
+
+      for (const snippet of extraSections) {
+        const mutated = `${currentLockfileRaw}${snippet}`;
+        expect(parsePnpmLockfile(mutated)).toBeNull();
+
+        const res = evaluateChangedFiles({
+          changedFiles: ["pnpm-lock.yaml"],
+          readFileAtBase: () => currentLockfileRaw,
+          readFileAtHead: () => mutated,
+          eventName: "push",
+        });
+
+        expect(res.flags.blog).toBe(true);
+        expect(res.flags.blogWeb).toBe(true);
+        expect(res.flags.blogDeploy).toBe(true);
+        expect(res.flags.contract).toBe(true);
+        expect(res.flags.imageBed).toBe(true);
+        expect(res.flags.uploadCli).toBe(true);
+      }
+    });
+
+    it("fails safe on unexpected scalar value on a top-level mapping section header", () => {
+      const mutated = currentLockfileRaw.replace("settings:\n", "settings: unexpected-scalar\n");
+      expect(parsePnpmLockfile(mutated)).toBeNull();
+
+      const res = evaluateChangedFiles({
+        changedFiles: ["pnpm-lock.yaml"],
+        readFileAtBase: () => currentLockfileRaw,
+        readFileAtHead: () => mutated,
+        eventName: "push",
+      });
+
+      expect(res.flags.blogDeploy).toBe(true);
+      expect(res.flags.imageBed).toBe(true);
+      expect(res.flags.contract).toBe(true);
+    });
+
+    it("fails safe on multi-line nested patchedDependencies entries (4-space hash/path)", () => {
+      const mutated = currentLockfileRaw.replace(
+        "patchedDependencies:\n",
+        "patchedDependencies:\n  hono@4.12.19:\n    hash: deadbeef\n    path: patches/hono@4.12.19.patch\n",
+      );
+      expect(mutated).not.toBe(currentLockfileRaw);
+      expect(parsePnpmLockfile(mutated)).toBeNull();
+
+      const res = evaluateChangedFiles({
+        changedFiles: ["pnpm-lock.yaml"],
+        readFileAtBase: () => currentLockfileRaw,
+        readFileAtHead: () => mutated,
+        eventName: "push",
+      });
+
+      expect(res.flags.blog).toBe(true);
+      expect(res.flags.blogWeb).toBe(true);
+      expect(res.flags.blogDeploy).toBe(true);
+      expect(res.flags.contract).toBe(true);
+      expect(res.flags.imageBed).toBe(true);
+      expect(res.flags.uploadCli).toBe(true);
+    });
+  });
+
+  describe("non-ASCII / Chinese paths with core.quotepath=true", () => {
+    it("detects Chinese and space-containing paths accurately even when git core.quotepath=true", () => {
+      const tmpDir = mkdtempSync(path.join(os.tmpdir(), "detect-changes-i18n-"));
+      const git = (args: string[]) =>
+        execFileSync("git", args, {
+          cwd: tmpDir,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+
+      try {
+        git(["init"]);
+        git(["config", "user.name", "CI Test"]);
+        git(["config", "user.email", "ci@example.com"]);
+        // Match default GitHub Ubuntu runner behavior where non-ASCII paths are octal-escaped.
+        git(["config", "core.quotepath", "true"]);
+
+        writeFileSync(path.join(tmpDir, "README.md"), "init\n", "utf8");
+        git(["add", "."]);
+        git(["commit", "-m", "init"]);
+        const baseSha = git(["rev-parse", "HEAD"]).trim();
+
+        const zhPostDir = path.join(tmpDir, "apps/blog/content/source/myblog/数据库");
+        const zhAvatarDir = path.join(tmpDir, "apps/blog/public/content/avatars");
+        mkdirSync(zhPostDir, { recursive: true });
+        mkdirSync(zhAvatarDir, { recursive: true });
+        writeFileSync(path.join(zhPostDir, "MySQL 索引优化.md"), "# 索引\n", "utf8");
+        writeFileSync(path.join(zhAvatarDir, "有毒的羊.jpg"), "fake-jpg", "utf8");
+
+        git(["add", "."]);
+        git(["commit", "-m", "add chinese blog post and avatar"]);
+        const blogHeadSha = git(["rev-parse", "HEAD"]).trim();
+
+        // Confirm default git diff --name-only DOES quote/escape these paths under core.quotepath=true.
+        const rawQuotedDiff = git(["diff", "--name-only", baseSha, blogHeadSha]);
+        expect(rawQuotedDiff).toContain('"apps/blog/');
+
+        const blogRes = detectGitChanges({
+          eventName: "push",
+          baseSha,
+          headSha: blogHeadSha,
+          cwd: tmpDir,
+        });
+
+        expect(blogRes.flags.blog).toBe(true);
+        expect(blogRes.flags.blogWeb).toBe(true);
+        expect(blogRes.flags.blogDeploy).toBe(true);
+        expect(blogRes.flags.imageBed).toBe(false);
+        expect(blogRes.flags.contract).toBe(false);
+        expect(blogRes.flags.api).toBe(false);
+
+        const zhImgBedDir = path.join(tmpDir, "apps/image-bed-web/src/静态资源");
+        mkdirSync(zhImgBedDir, { recursive: true });
+        writeFileSync(path.join(zhImgBedDir, "木鱼 图标.svg"), "<svg/>", "utf8");
+
+        git(["add", "."]);
+        git(["commit", "-m", "add chinese image-bed asset"]);
+        const imgHeadSha = git(["rev-parse", "HEAD"]).trim();
+
+        const imgRes = detectGitChanges({
+          eventName: "push",
+          baseSha: blogHeadSha,
+          headSha: imgHeadSha,
+          cwd: tmpDir,
+        });
+
+        expect(imgRes.flags.imageBed).toBe(true);
+        expect(imgRes.flags.blog).toBe(false);
+        expect(imgRes.flags.blogWeb).toBe(false);
+        expect(imgRes.flags.blogDeploy).toBe(false);
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
   });
 
