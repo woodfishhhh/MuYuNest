@@ -35,6 +35,11 @@ export const router = createRouter({
       component: () => import("@/pages/playground/star-clusters.vue"),
     },
     {
+      path: "/playground/friend",
+      name: "playground-friend",
+      component: () => import("@/pages/playground/friend.vue"),
+    },
+    {
       path: "/playground/magnetic-pointer",
       name: "magnetic-pointer-playground",
       component: () => import("@/components/playground/MagneticPointerLab.vue"),
