@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from "vue";
+import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
 import { useMatterCapsules } from "@/composables/useMatterCapsules";
 import type { AuthorProfileData } from "@/types/content";
@@ -9,6 +9,17 @@ const props = defineProps<{ active: boolean; skills: AuthorProfileData["skills"]
 const sceneRef = useTemplateRef<HTMLElement>("scene");
 const skillsRef = shallowRef(props.skills);
 const activeRef = computed(() => props.active);
+// Defer mounting the 47 skill icon <img> requests until Screen 3 is activated,
+// eliminating the /author initial-load request avalanche while keeping icons
+// ready before Matter.js measures capsule widths on nextTick.
+const iconsReady = shallowRef(props.active);
+watch(
+  activeRef,
+  (isActive) => {
+    if (isActive) iconsReady.value = true;
+  },
+  { flush: "sync" },
+);
 
 const NIGHT_INVERTED_ICON_TITLES = new Set([
   "Drizzle ORM",
@@ -64,10 +75,12 @@ const { activateSkill } = useMatterCapsules({ active: activeRef, sceneRef, skill
             @click="activateSkill(index)"
           >
             <img
-              v-if="skill.img"
+              v-if="skill.img && iconsReady"
               :alt="skill.title"
               :src="skill.img"
+              decoding="async"
               draggable="false"
+              loading="lazy"
               class="author-capsule__icon"
               :class="{
                 'author-capsule__icon--night-invert': NIGHT_INVERTED_ICON_TITLES.has(skill.title),

@@ -39,6 +39,14 @@ function prefixWithBasePath(value: string, normalizedBasePath: string) {
   return `${normalizedBasePath.slice(0, -1)}${value}`;
 }
 
+/**
+ * Explicit allowlist of payload keys whose string values contain rendered HTML.
+ * Plain-text fields (e.g. `title`, `excerpt`, `text`) may legitimately include
+ * angle-bracket generics like `Array<T>` or `vector<int>` and must NEVER be
+ * passed through DOMParser.
+ */
+const HTML_CONTENT_KEYS = new Set(["html"]);
+
 function looksLikeHtmlFragment(value: string) {
   return value.includes("<") && value.includes(">");
 }
@@ -73,9 +81,13 @@ function normalizeHtmlFragment(html: string, normalizedBasePath: string) {
   return root.innerHTML;
 }
 
-function normalizeContentValue(value: unknown, normalizedBasePath: string): unknown {
+function normalizeContentValue(
+  value: unknown,
+  normalizedBasePath: string,
+  fieldKey?: string,
+): unknown {
   if (typeof value === "string") {
-    if (looksLikeHtmlFragment(value)) {
+    if (fieldKey !== undefined && HTML_CONTENT_KEYS.has(fieldKey) && looksLikeHtmlFragment(value)) {
       return normalizeHtmlFragment(value, normalizedBasePath);
     }
 
@@ -90,7 +102,7 @@ function normalizeContentValue(value: unknown, normalizedBasePath: string): unkn
     return Object.fromEntries(
       Object.entries(value).map(([key, nestedValue]) => [
         key,
-        normalizeContentValue(nestedValue, normalizedBasePath),
+        normalizeContentValue(nestedValue, normalizedBasePath, key),
       ]),
     );
   }
@@ -101,5 +113,11 @@ function normalizeContentValue(value: unknown, normalizedBasePath: string): unkn
 export function normalizeContentPayload<T>(value: T, basePath?: string): T {
   const resolvedBasePath = basePath ?? getBaseUrl();
   const normalizedBasePath = normalizeBasePath(resolvedBasePath);
+  // Production deploys at root "/" require no base-path prefixing; short-circuit
+  // to avoid deep-cloning JSON payloads and running redundant DOMParser passes.
+  if (normalizedBasePath === "/") {
+    return value;
+  }
+
   return normalizeContentValue(value, normalizedBasePath) as T;
 }

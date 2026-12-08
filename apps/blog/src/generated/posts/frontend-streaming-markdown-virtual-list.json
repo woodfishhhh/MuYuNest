@@ -6,7 +6,6 @@
   "publishedLabel": "Apr 22, 2026",
   "excerpt": "AI 对话和长列表展示里有三类极容易在生产环境炸掉体验的问题：单条 SSE 数据包格式异常导致整条消息流断开；流式吐到一半的 Markdown 因为代码块或表格没闭合导致渲染器崩溃或页面白屏；上万条记录的列表滚动掉帧，盲目套虚拟列表却引入了跳动和空白。三者分别对应流式协议容错、增量解析与安全消毒分层...",
   "type": "Notes",
-  "searchText": "前端工程问题复盘：SSE 流式输出、Markdown 容错与虚拟列表 Notes 前端开发 SSE 流式输出 Markdown 虚拟列表 工程实战 AI 对话和长列表展示里有三类极容易在生产环境炸掉体验的问题：单条 SSE 数据包格式异常导致整条消息流断开；流式吐到一半的 Markdown 因为代码块或表格没闭合导致渲染器崩溃或页面白屏；上万条记录的列表滚动掉帧，盲目套虚拟列表却引入了跳动和空白。三者分别对应 流式协议容错 、 增量解析与安全消毒分层 ，以及 动态高度虚拟列表的性能验证边界 。 SSE 流式接收：分片解析状态机与断流容错 Server Sent Events（SSE）基于 HTTP 长连接向客户端单向持续推流，相比全双工 WebSocket 更轻量且天然兼容 HTTP 基础设施。如果仅依赖原生 ，会遇到只支持 且难以自定义 请求头的限制；因此在需要携带 POST 请求体和鉴权头的 AI 对话场景里，工程上通常改用 + 手写增量解码器。 流式分片的两大坑点 1. TCP/HTTP 分块（Chunk）与消息边界不对齐 ：一次 返回的字节块可能正好把一个多字节 UTF 8 中文字符劈成两半，也可能在一条 事件中间截断，或者一次粘连多条事件。 2. 单条脏数据中断整条流 ：如果直接对单条 负载做无保护的 ，一旦服务端吐出一条格式不规范的片段或心跳注释，整条流就会抛异常退出，后续有效分片全部丢失。 流式解码必须维护跨 Chunk 缓冲状态机，用 拼接不完整字符，并对单条解析异常做原地降级而非中止整个 读取循环。 增量 Markdown 渲染：未闭合围栏容错与安全分层 在流式接收期间，Markdown 文本天然长期处于语法不完整的中间态：代码围栏（``` ` `` on javascript: try/catch Scripting Layout Paint 48px estimatedHeight = 80px [top, bottom] ResizeObserver ResizeObserver actualHeight delta scrollTop bottom scrollTop startIndex top = scrollTop + viewportHeight endIndex overscan [startIndex, endIndex] overscan 0.5 1 localStorage` 持久化边界 ：适合保存主题、侧栏折叠等轻量非敏感状态，但存在同步阻塞 I/O、约 5MB 容量上限及同源脚本可读等限制，核心草稿与会话记录仍需落服务端或 IndexedDB。 验证留痕 ：每一项工程改造上线前，必须留下可复现的对比验证——流式容错验证异常帧不中断连接、Markdown 回退验证无内容丢失且 XSS Payload 被剥离、虚拟列表对比开启前后的 DOM 节点数、堆内存峰值与滚动帧率，而不是用一句模糊的“体验提升”收尾。",
   "readingMinutes": 4,
   "coverImage": null,
   "categories": [

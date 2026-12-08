@@ -124,7 +124,8 @@ function isPrivateIpv4(host: string): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168)
+    (a === 192 && b === 168) ||
+    a >= 224
   );
 }
 
@@ -180,7 +181,13 @@ function isPrivateIpv6(host: string): boolean {
   if (allZero0to3 && h4 === 0 && h5 === 0 && h6 === 0 && (h7 === 0 || h7 === 1)) return true;
   if ((h0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
   if ((h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0) return true; // fe80::/10, fec0::/10
+  if ((h0 & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true; // 64:ff9b:1::/48 NAT64 local
+  if (h0 === 0x2002) {
+    // 2002::/16 6to4 embeds an IPv4 address in h1:h2
+    const embedded6to4 = `${h1 >> 8}.${h1 & 255}.${h2 >> 8}.${h2 & 255}`;
+    if (isPrivateIpv4(embedded6to4)) return true;
+  }
 
   const hasEmbeddedV4 =
     (allZero0to3 && h4 === 0 && (h5 === 0 || h5 === 0xffff)) || // ::/96 and ::ffff:0:0/96

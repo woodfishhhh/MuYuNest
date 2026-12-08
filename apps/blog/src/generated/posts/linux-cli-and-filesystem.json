@@ -8,7 +8,6 @@
   "publishedLabel": "Oct 06, 2025",
   "excerpt": "Linux 没有 Windows 那样的盘符概念，整套系统从唯一的根目录 / 向下展开，绝大多数管理任务都能通过高频命令组合管道与重定向完成。这份速查把日常使用最频繁的目录路径、文件操作、文本检索、网络与系统监控、压缩归档以及用户权限命令集中整理，方便随时检索核对。",
   "type": "Notes",
-  "searchText": "Linux 目录结构、权限与高频命令速查 Notes 工程实践 Linux Shell命令 文件系统 权限管理 运维 Linux 没有 Windows 那样的盘符概念，整套系统从唯一的根目录 向下展开，绝大多数管理任务都能通过高频命令组合管道与重定向完成。这份速查把日常使用最频繁的目录路径、文件操作、文本检索、网络与系统监控、压缩归档以及用户权限命令集中整理，方便随时检索核对。 目录结构与路径规则 Linux 只有唯一的顶级目录 ，路径层级全部用 分隔；以 开头的是绝对路径，其余都是以当前工作目录为起点的相对路径。 例如 表示根目录 下 目录中的 。每个登录用户都有专属的 目录： 普通用户默认位于 ； 管理员默认位于 。 特殊路径符号与相对/绝对路径速查： | 写法 | 含义 | 示例 | | | | | | 开头 | 绝对路径，从根目录起算 | | | 非 开头 | 相对路径，从当前目录起算 | | | | 当前目录 | | | | 上级目录 | 表示上两级 | | | 当前用户的 目录 | 切回主目录 | 目录浏览、文件增删与内容查看 在 Linux 中以 开头的文件或目录默认隐藏，必须配合 才能看到； 尤其是切到 后执行不会弹窗确认，下手前务必核对路径。 需要查清命令的全部参数时，直接看内建帮助或系统手册比记零散选项更可靠： 检索、统计、管道与重定向 管道符 把左侧命令的标准输出接给右侧命令的标准输入，而 （覆盖）和 （追加）把标准输出写入文件；反引号 ` cmd $(cmd) vi Esc :wq i a I A o O Esc h j k l 0 $ gg G /关键字 n N dd ndd n dG dgg d$ d0 yy nyy p n u Ctrl + r : :w :q :wq :q! :set nu :set paste yum apt systemctl root sudo date %Y %y %m 01..12 %d 01..31 %H 00..23 %M 00..59 %S 00..60 %s netstat nmap ps top df iostat sar 127.0.0.1 0.0.0.0 /etc/sysconfig/network scripts/ifcfg ens33 wget ps kill top df iostat sar iostat x sar n DEV iostat x tps rKB/s wKB/s await %util sar n DEV rxpck/s txpck/s rxKB/s txKB/s rxmcst/s top p PID h d 秒 P M T c c i n 次数 t m l b n E e u 用户 f PATH export /.bashrc /etc/profile rwx r=4 w=2 x=1 visudo sudo root visudo sudo`： 权限、属主修改与用户/组管理命令：",
   "readingMinutes": 3,
   "coverImage": null,
   "categories": [

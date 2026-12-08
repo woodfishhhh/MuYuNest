@@ -57,6 +57,24 @@ const canScrollConsume = (states: ScrollState[], deltaY: number) =>
 export const stepAuthorSlideIndex = (current: number, dir: -1 | 1, total: number) =>
   Math.max(0, Math.min(total - 1, current + dir));
 
+const EDITABLE_ELEMENT_SELECTOR =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+const SPACE_INTERACTIVE_SELECTOR =
+  'button, a, input, textarea, select, summary, [contenteditable=""], [contenteditable="true"], [role="button"]';
+
+/**
+ * Prevents the global Author slide keyboard shortcut from hijacking native
+ * activation or text entry when focus is inside interactive/editable controls.
+ */
+export function shouldIgnoreAuthorSliderKey(key: string, target: EventTarget | null): boolean {
+  const el =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!el) return false;
+  if (el.closest(EDITABLE_ELEMENT_SELECTOR)) return true;
+  if (key === " " && el.closest(SPACE_INTERACTIVE_SELECTOR)) return true;
+  return false;
+}
+
 export function useAuthorSlider({
   active,
   initialIndex = 0,
@@ -175,6 +193,7 @@ export function useAuthorSlider({
 
   function handleKeydown(event: KeyboardEvent) {
     if (!isActive()) return;
+    if (shouldIgnoreAuthorSliderKey(event.key, event.target ?? document.activeElement)) return;
     if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === " ") {
       event.preventDefault();
       step(1);

@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { useBlogQueryState } from "@/composables/useBlogQueryState";
 import { useDocsPage } from "@/composables/useDocsPage";
-import { buildBlogFacets, filterBlogPosts, sortBlogPosts } from "@/content/blog-hub";
+import {
+  buildBlogFacets,
+  filterBlogPosts,
+  needsFullTextSearch,
+  sortBlogPosts,
+} from "@/content/blog-hub";
 import { buildDocsNavigation, findDocsPlacement, resolveSeriesId } from "@/content/docs-navigation";
-import { getPostSummaries } from "@/content/posts";
+import { getPostSearchIndex, getPostSummaries } from "@/content/posts";
 import type { PostSummary } from "@/types/content";
 
 const route = useRoute();
 const posts = shallowRef<PostSummary[]>([]);
+const searchCorpus = shallowRef<Record<string, string> | null>(null);
 const loading = ref(true);
 const error = ref(false);
 const navigation = computed(() => buildDocsNavigation(posts.value));
@@ -40,7 +46,22 @@ const scopePosts = computed(
   () => group.value?.posts ?? topic.value?.groups.flatMap((item) => item.posts) ?? posts.value,
 );
 const orderedPosts = computed(() => sortBlogPosts(scopePosts.value, sortKey.value));
-const results = computed(() => filterBlogPosts(orderedPosts.value, filters.value));
+const results = computed(() =>
+  filterBlogPosts(orderedPosts.value, filters.value, searchCorpus.value),
+);
+
+watch(
+  () => filters.value.query,
+  (query) => {
+    if (searchCorpus.value || !needsFullTextSearch(query)) return;
+    void getPostSearchIndex()
+      .then((corpus) => {
+        searchCorpus.value = corpus;
+      })
+      .catch(() => undefined);
+  },
+  { immediate: true },
+);
 const title = computed(() => group.value?.title ?? topic.value?.title ?? "知识库");
 const overviewSections = computed(() =>
   (topic.value ? topic.value.groups : navigation.value).map((item) => ({

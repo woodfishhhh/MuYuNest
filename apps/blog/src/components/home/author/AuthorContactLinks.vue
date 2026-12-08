@@ -4,14 +4,14 @@ import gsap from "gsap";
 
 import { useTheme } from "@/composables/useTheme";
 import type { AuthorProfileData } from "@/types/content";
+import { AUTHOR_CONTACT_ICONS, type AuthorContactIconId } from "./contact-icons";
 
 const props = defineProps<{ contacts: AuthorProfileData["contacts"] }>();
 const { theme } = useTheme();
 
 type ContactLink = {
-  id: string;
+  id: AuthorContactIconId;
   label: string;
-  icon: string;
   colorDark: string;
   colorLight?: string;
   href?: string;
@@ -23,7 +23,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "qq",
     label: "QQ",
     info: "3053932588",
-    icon: "fa-brands/qq",
     colorDark: "12B7F5",
     colorLight: "0D99D1",
   },
@@ -31,7 +30,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "wechat",
     label: "WeChat",
     info: "woodfishhhh",
-    icon: "fa-brands/weixin",
     colorDark: "07C160",
     colorLight: "05A050",
   },
@@ -39,7 +37,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "email",
     label: "Email",
     info: "woodfishhhh@163.com",
-    icon: "mdi/email",
     colorDark: "EA4335",
     colorLight: "C5271C",
   },
@@ -47,7 +44,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "github",
     label: "GitHub",
     href: props.contacts.github,
-    icon: "mdi/github",
     colorDark: "ffffff",
     colorLight: "181717",
   },
@@ -55,7 +51,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "bilibili",
     label: "Bilibili",
     href: props.contacts.bilibili,
-    icon: "ri/bilibili-fill",
     colorDark: "00A1D6",
     colorLight: "0080AA",
   },
@@ -63,7 +58,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "douyin",
     label: "Douyin",
     href: props.contacts.douyin,
-    icon: "ri/tiktok-fill",
     colorDark: "ffffff",
     colorLight: "111111",
   },
@@ -71,7 +65,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "neteasemusic",
     label: "网易云音乐",
     href: "http://music.163.com/artist?id=36291742&userid=1502464532",
-    icon: "simple-icons/neteasecloudmusic",
     colorDark: "C20C0C",
     colorLight: "C20C0C",
   },
@@ -79,7 +72,6 @@ const rawLinks = computed<ContactLink[]>(() => [
     id: "instagram",
     label: "Instagram",
     href: "https://www.instagram.com/p/DMADLYigio8ICcPrSM_oQlppDOpOBPm-qxmUFE0/?igsh=MXdicXptaWV4MWNlcQ==",
-    icon: "ri/instagram-fill",
     colorDark: "E4405F",
     colorLight: "C13353",
   },
@@ -88,12 +80,16 @@ const rawLinks = computed<ContactLink[]>(() => [
 const contactLinks = computed(() =>
   rawLinks.value.map((link) => {
     const hex = theme.value === "day" && link.colorLight ? link.colorLight : link.colorDark;
-    return { ...link, iconSrc: `https://api.iconify.design/${link.icon}.svg?color=%23${hex}` };
+    return {
+      ...link,
+      iconColor: `#${hex}`,
+      svg: AUTHOR_CONTACT_ICONS[link.id],
+    };
   }),
 );
 
 const copyFeedback = ref<{ id: string; status: "success" | "error" } | null>(null);
-const iconRefs = useTemplateRef<HTMLImageElement[]>("icons");
+const iconRefs = useTemplateRef<SVGSVGElement[]>("icons");
 const popupRefs = useTemplateRef<HTMLElement[]>("popups");
 let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -109,13 +105,19 @@ function animateIcon(index: number, direction: "in" | "out") {
   });
 }
 
-function showPopup(index: number) {
+function hideAllPopups() {
   popupRefs.value?.forEach((el) => {
     gsap.killTweensOf(el);
     el.style.display = "none";
     el.style.opacity = "0";
   });
-  const el = popupRefs.value?.[index];
+}
+
+// Look up popups by contact ID rather than full contactLinks index because
+// popups are only rendered for copyable (!link.href) entries.
+function showPopup(contactId: string) {
+  hideAllPopups();
+  const el = popupRefs.value?.find((node) => node.dataset.popupId === contactId);
   if (!el) return;
   el.style.display = "block";
   gsap.fromTo(
@@ -125,9 +127,9 @@ function showPopup(index: number) {
   );
 }
 
-async function copyContact(link: ContactLink, index: number) {
+async function copyContact(link: ContactLink) {
   if (!link.info) return;
-  showPopup(index);
+  showPopup(link.id);
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
     await navigator.clipboard.writeText(link.info);
@@ -138,11 +140,13 @@ async function copyContact(link: ContactLink, index: number) {
   if (feedbackTimer) clearTimeout(feedbackTimer);
   feedbackTimer = setTimeout(() => {
     copyFeedback.value = null;
+    hideAllPopups();
   }, 2200);
 }
 
 onBeforeUnmount(() => {
   if (feedbackTimer) clearTimeout(feedbackTimer);
+  hideAllPopups();
 });
 </script>
 
@@ -159,11 +163,21 @@ onBeforeUnmount(() => {
         :rel="link.href ? 'noopener noreferrer' : undefined"
         :target="link.href ? '_blank' : undefined"
         :title="link.href ? link.label : `复制 ${link.label}`"
+        :type="link.href ? undefined : 'button'"
         @mouseenter="animateIcon(index, 'in')"
         @mouseleave="animateIcon(index, 'out')"
-        @click="!link.href ? copyContact(link, index) : undefined"
+        @click="!link.href ? copyContact(link) : undefined"
       >
-        <img ref="icons" :src="link.iconSrc" :alt="link.label" class="author-contact-links__icon" />
+        <svg
+          ref="icons"
+          aria-hidden="true"
+          class="author-contact-links__icon"
+          :style="{ color: link.iconColor }"
+          :viewBox="link.svg.viewBox"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path :d="link.svg.path" fill="currentColor" />
+        </svg>
       </component>
 
       <span
@@ -176,6 +190,7 @@ onBeforeUnmount(() => {
       <div
         v-if="!link.href"
         ref="popups"
+        :data-popup-id="link.id"
         aria-live="polite"
         class="author-contact-links__popup"
         role="status"

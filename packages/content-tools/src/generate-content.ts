@@ -70,6 +70,7 @@ export async function generateContent(
       errors: siteContent.renderDiagnostics,
     }),
     writeJsonIfChanged(path.join(paths.publicRoot, "post-index.json"), siteContent.postIndex),
+    writeJsonIfChanged(path.join(paths.publicRoot, "post-search.json"), siteContent.postSearch),
     writeTextIfChanged(path.join(paths.publicRoot, "robots.txt"), buildRobotsTxt({ siteBasePath })),
     writeTextIfChanged(
       path.join(paths.publicRoot, "sitemap.xml"),
@@ -80,6 +81,7 @@ export async function generateContent(
       buildRssXml(siteContent.postIndex, { siteBasePath }),
     ),
     rm(path.join(paths.generatedRoot, "post-index.json"), { force: true }),
+    rm(path.join(paths.generatedRoot, "post-search.json"), { force: true }),
     writeJsonIfChanged(path.join(paths.generatedRoot, "author.json"), siteContent.author),
     writeJsonIfChanged(path.join(paths.generatedRoot, "friends.json"), siteContent.friendLinks),
     ...existingPostFiles

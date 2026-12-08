@@ -101,15 +101,25 @@ function observeWebMetrics(report: (data: AnalyticsEventData) => void) {
     obs.observe({ buffered: true, type: "largest-contentful-paint" });
     observers.push(obs);
   }
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === "hidden") {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      flush();
+    }
+  };
   const flush = () => {
     if (flushed) return;
     flushed = true;
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
     observers.forEach((obs) => obs.disconnect());
     if (supported.includes("layout-shift")) emit("CLS", cls);
     if (lcp > 0) emit("LCP", lcp);
   };
   window.addEventListener("pagehide", flush, { once: true });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); }, { once: true });
+  // Do NOT pass `{ once: true }` on visibilitychange: a page opened in a
+  // background tab transitions to "visible" first, which would prematurely
+  // discard a one-shot listener before the user ever hides/leaves the page.
+  document.addEventListener("visibilitychange", handleVisibilityChange);
 }
 
 export function installAnalytics(router: Router, onReady?: (fn: () => void) => void) {

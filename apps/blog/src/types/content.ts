@@ -13,7 +13,7 @@ export interface PostSummary {
   publishedLabel: string;
   excerpt: string;
   type: string;
-  searchText: string;
+  searchText?: string;
   readingMinutes: number;
   coverImage?: string | null;
   categories: string[];

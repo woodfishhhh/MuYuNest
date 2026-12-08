@@ -31,6 +31,7 @@ export default defineConfig({
         /\/api\//i,
         /\/articles\//i,
         /\/post-index\.json$/i,
+        /\/post-search\.json$/i,
         /\/robots\.txt$/i,
         /\/sitemap\.xml$/i,
         /\/rss\.xml$/i,
@@ -64,7 +65,7 @@ export default defineConfig({
           options: { cacheName: "article-content-cache", expiration: { maxEntries: 30, maxAgeSeconds: 604800 } },
         },
         {
-          urlPattern: /\/post-index.*\.json/i, handler: "NetworkFirst",
+          urlPattern: /\/post-(?:index|search).*\.json/i, handler: "NetworkFirst",
           options: { cacheName: "post-index-cache", expiration: { maxEntries: 5, maxAgeSeconds: 86400 } },
         },
       ],

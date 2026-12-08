@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, shallowRef, watch } from "vue";
 
-import { buildBlogFacets, filterBlogPosts, sortBlogPosts } from "@/content/blog-hub";
+import {
+  buildBlogFacets,
+  filterBlogPosts,
+  needsFullTextSearch,
+  sortBlogPosts,
+} from "@/content/blog-hub";
+import { getPostSearchIndex } from "@/content/posts";
 import BlogFilterRail from "@/components/home/blog/BlogFilterRail.vue";
 import BlogResults from "@/components/home/blog/BlogResults.vue";
 import BlogSearchBar from "@/components/home/blog/BlogSearchBar.vue";
@@ -24,9 +30,25 @@ const {
   clearFilters,
 } = useBlogQueryState();
 
+const searchCorpus = shallowRef<Record<string, string> | null>(null);
 const facets = computed(() => buildBlogFacets(props.posts));
 const orderedPosts = computed(() => sortBlogPosts(props.posts, sortKey.value));
-const sortedPosts = computed(() => filterBlogPosts(orderedPosts.value, filters.value));
+const sortedPosts = computed(() =>
+  filterBlogPosts(orderedPosts.value, filters.value, searchCorpus.value),
+);
+
+watch(
+  () => filters.value.query,
+  (query) => {
+    if (searchCorpus.value || !needsFullTextSearch(query)) return;
+    void getPostSearchIndex()
+      .then((corpus) => {
+        searchCorpus.value = corpus;
+      })
+      .catch(() => undefined);
+  },
+  { immediate: true },
+);
 
 function toggleType(value: string) {
   selectedType.value = selectedType.value === value ? "" : value;

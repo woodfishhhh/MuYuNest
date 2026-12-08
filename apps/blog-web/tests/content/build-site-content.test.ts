@@ -207,12 +207,14 @@ describe("build-site-content", () => {
       expect(ajaxEntry?.readingMinutes).toBeGreaterThan(0);
       expect(ajaxEntry?.type).toBe("Tutorial");
       expect(ajaxEntry?.excerpt).toBe("这是文章摘要第一段。");
-      expect(ajaxEntry?.searchText).toContain("AJAX");
-      expect(ajaxEntry?.searchText).toContain("请求生命周期");
-      expect(ajaxEntry?.searchText).not.toContain("initialState");
-      expect(ajaxEntry?.searchText).not.toContain("message: 'hello'");
+      expect("searchText" in (ajaxEntry ?? {})).toBe(false);
+      expect(result.postSearch["ajax-basics-intro"]).toContain("AJAX");
+      expect(result.postSearch["ajax-basics-intro"]).toContain("请求生命周期");
+      expect(result.postSearch["ajax-basics-intro"]).not.toContain("initialState");
+      expect(result.postSearch["ajax-basics-intro"]).not.toContain("message: 'hello'");
       expect(notesEntry?.type).toBe("Notes");
-      expect(notesEntry?.searchText).toContain("观测性");
+      expect("searchText" in (notesEntry ?? {})).toBe(false);
+      expect(result.postSearch[notesEntry!.canonicalSlug]).toContain("观测性");
       expect(result.postsBySlug["ajax-basics-intro"]?.html).toContain('id="核心概念"');
       expect(result.postsBySlug["ajax-basics-intro"]?.coverImage).toBeNull();
       expect(result.postsBySlug["ajax-basics-intro"]?.toc).toEqual([

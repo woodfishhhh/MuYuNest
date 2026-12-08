@@ -5,7 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useDocsPage } from "@/composables/useDocsPage";
 import ArticleContent from "@/components/article/ArticleContent.vue";
 import { buildDocsNavigation, findDocsPlacement, getDocsNeighbors } from "@/content/docs-navigation";
-import { getPostSummaries, loadPostArticle, resolvePostSlug } from "@/content/posts";
+import { getPostSummaries, loadPostArticle } from "@/content/posts";
 import { normalizeDocsLinks } from "@/content/docs-links";
 import { sanitizeSlug } from "@/utils/input-validator";
 import { trackAnalyticsEvent } from "@/utils/analytics";
@@ -48,27 +48,37 @@ onBeforeUnmount(() => {
 const trackedDepths = new Set<number>();
 async function load() {
   const token = ++requestToken;
-  const slug = sanitizeSlug(String(route.params.slug ?? ""));
+  const rawSlug = "slug" in route.params ? route.params.slug : "";
+  const slug = sanitizeSlug(String(rawSlug ?? ""));
   isLoading.value = true;
   error.value = false;
   article.value = null;
   resolvedSlug.value = "";
   trackedDepths.clear();
+  // Load the lightweight index in parallel for navigation/breadcrumbs without
+  // blocking article content rendering on direct post visits.
+  const summariesPromise = getPostSummaries()
+    .then((summaries) => {
+      if (token === requestToken) posts.value = summaries;
+    })
+    .catch(() => undefined);
+
   try {
-    const [canonical, nextArticle, summaries] = await Promise.all([
-      resolvePostSlug(slug),
-      loadPostArticle(slug),
-      getPostSummaries(),
-    ]);
+    const nextArticle = await loadPostArticle(slug);
     if (token !== requestToken) return;
-    if (canonical && canonical !== slug && typeof router?.replace === "function") {
-      await router.replace({ name: "post", params: { slug: canonical }, query: route.query, hash: route.hash });
+    if (nextArticle && nextArticle.canonicalSlug !== slug && typeof router?.replace === "function") {
+      await router.replace({
+        name: "post",
+        params: { slug: nextArticle.canonicalSlug },
+        query: route.query,
+        hash: route.hash,
+      });
       return;
     }
-    posts.value = summaries;
     article.value = nextArticle;
-    resolvedSlug.value = canonical ?? "";
+    resolvedSlug.value = nextArticle?.canonicalSlug ?? "";
     document.title = nextArticle ? `${nextArticle.title} | WOODFISH` : "文章不存在 | WOODFISH";
+    void summariesPromise;
   } catch {
     if (token === requestToken) error.value = true;
   } finally {
@@ -76,7 +86,7 @@ async function load() {
   }
 }
 watch(
-  () => route.params.slug,
+  () => ("slug" in route.params ? route.params.slug : ""),
   () => void load(),
   { immediate: true },
 );

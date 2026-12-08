@@ -44,6 +44,51 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === "function" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/**
+ * Computes a safe horizontal spawn coordinate for a Matter.js skill capsule.
+ * On narrow screens where `capsuleWidth > usableWidth`, clamping the available
+ * span to `>= 0` and bounding within container walls prevents capsules from
+ * spawning outside the left wall.
+ */
+export function computeCapsuleSpawnX({
+  containerWidth,
+  gutter,
+  usableWidth,
+  capsuleWidth,
+  initiallyStatic,
+  randomValue,
+}: {
+  containerWidth: number;
+  gutter: number;
+  usableWidth: number;
+  capsuleWidth: number;
+  initiallyStatic: boolean;
+  randomValue: number;
+}): number {
+  const safeContainer = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 1;
+  const safeWidth = Number.isFinite(capsuleWidth) && capsuleWidth > 0 ? capsuleWidth : 1;
+  const safeRandom = Number.isFinite(randomValue) ? Math.max(0, Math.min(1, randomValue)) : 0.5;
+
+  if (safeWidth >= safeContainer) {
+    return safeContainer / 2;
+  }
+
+  const minX = safeWidth / 2;
+  const maxX = safeContainer - safeWidth / 2;
+
+  if (initiallyStatic) {
+    const preferred = Math.min(
+      safeContainer - safeWidth / 2 - 24,
+      Math.max(safeWidth / 2 + 28, safeContainer * 0.38),
+    );
+    return Math.max(minX, Math.min(maxX, preferred));
+  }
+
+  const freeSpan = Math.max(0, usableWidth - safeWidth);
+  const rawX = freeSpan > 0 ? gutter + safeWidth / 2 + safeRandom * freeSpan : safeContainer / 2;
+  return Math.max(minX, Math.min(maxX, rawX));
+}
+
 export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsulesOptions) {
   let engine: Matter.Engine | null = null;
   let mouseConstraint: Matter.MouseConstraint | null = null;
@@ -371,9 +416,14 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       const initiallyStatic = element.hasAttribute("data-author-fixed");
       const width = Math.max(element.offsetWidth, initiallyStatic ? 288 : isMobile ? 60 : 120);
       const height = Math.max(element.offsetHeight, initiallyStatic ? 126 : isMobile ? 26 : 52);
-      const x = initiallyStatic
-        ? Math.min(bw - width / 2 - 24, Math.max(width / 2 + 28, bw * 0.38))
-        : gutter + width / 2 + Math.random() * (usableW - width);
+      const x = computeCapsuleSpawnX({
+        containerWidth: bw,
+        gutter,
+        usableWidth: usableW,
+        capsuleWidth: width,
+        initiallyStatic,
+        randomValue: Math.random(),
+      });
       const y = initiallyStatic
         ? Math.min(bh * 0.22, height / 2 + 48)
         : height / 2 + 10 + Math.random() * (bh * 0.4);

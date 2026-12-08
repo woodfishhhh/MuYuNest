@@ -1,9 +1,9 @@
 import type { AuthorProfileData, FriendLinkData, PostArticle, PostSummary, WorkProjectData } from "@/types/content";
-import { getPostSummaries, loadPostArticle, resolvePostSlug } from "@blog/content/posts";
+import { getPostSearchIndex, getPostSummaries, loadPostArticle, resolvePostSlug } from "@blog/content/posts";
 import { loadAuthorProfile } from "@blog/content/author";
 import { loadFriendLinks } from "@blog/content/friends";
 import { getWorkProjects } from "@blog/content/works";
-import { filterBlogPosts } from "@blog/content/blog-hub";
+import { filterBlogPosts, needsFullTextSearch } from "@blog/content/blog-hub";
 import series from "@blog/content/docs-series.json";
 
 export type Series = (typeof series)[number];
@@ -30,7 +30,13 @@ export const contentSource: ContentSource = {
     const article = await loadPostArticle(slug);
     return article ? { article, canonicalSlug: article.canonicalSlug } : null;
   },
-  async search(query) { return filterBlogPosts(await getPostSummaries(), { query }); },
+  async search(query) {
+    const [posts, corpus] = await Promise.all([
+      getPostSummaries(),
+      needsFullTextSearch(query) ? getPostSearchIndex().catch(() => null) : Promise.resolve(null),
+    ]);
+    return filterBlogPosts(posts, { query }, corpus);
+  },
   getProfile: loadAuthorProfile,
   listFriends: loadFriendLinks,
   async listWorks() { return getWorkProjects(); },

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import maskUrl from "../../../assets/home-flight/sprite-vanish.png?url";
+import maskUrl from "../../../assets/home-flight/sprite-vanish.webp?url";
 import type { ContentCard } from "./card-config";
 import { loadCardImage, renderImageCard, renderTextCard, type CardSurface } from "./card-surface";
 import { catalog, catalogIssues, resolveImageSource } from "./catalog";
@@ -89,19 +89,14 @@ export function createHomeCardFlight(options: HomeCardFlightOptions) {
     if (idx >= 0) resources.splice(idx, 1);
   }
 
-  function makeMask(image: HTMLImageElement) {
+  function createFallbackMaskTexture() {
     const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+    canvas.width = 30;
+    canvas.height = 1;
     const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(image, 0, 0);
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = pixels.data[i + 3]!;
-      pixels.data[i + 3] = 255;
-    }
-    ctx.putImageData(pixels, 0, 0);
-    return canvas;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 30, 1);
+    return new THREE.CanvasTexture(canvas);
   }
 
   function addFrame(surface: CardSurface, baseMask: THREE.Texture) {
@@ -368,21 +363,25 @@ export function createHomeCardFlight(options: HomeCardFlightOptions) {
 
   async function initialize() {
     if (!options.cards) catalogIssues.forEach((issue) => options.onError?.(new Error(issue)));
-    let maskCanvas: HTMLCanvasElement;
+    let nextMask: THREE.Texture;
     try {
-      maskCanvas = makeMask(await loadCardImage(maskUrl));
+      // sprite-vanish.webp pre-bakes the original alpha mask directly into
+      // opaque grayscale RGB channels so WebGL alphaMap (.g) reads it directly
+      // without a 30 MB main-thread getImageData pixel loop.
+      const maskImage = await loadCardImage(maskUrl);
+      if (disposed) return;
+      nextMask = new THREE.Texture(maskImage);
+      nextMask.needsUpdate = true;
     } catch (error) {
       if (disposed) return;
       options.onError?.(error);
-      maskCanvas = document.createElement("canvas");
-      maskCanvas.width = 30;
-      maskCanvas.height = 1;
-      const ctx = maskCanvas.getContext("2d")!;
-      ctx.fillStyle = "white";
-      ctx.fillRect(0, 0, 30, 1);
+      nextMask = createFallbackMaskTexture();
     }
-    if (disposed) return;
-    maskBase = new THREE.CanvasTexture(maskCanvas);
+    if (disposed) {
+      nextMask.dispose();
+      return;
+    }
+    maskBase = nextMask;
     maskBase.repeat.set(1 / 30, 1);
     maskBase.minFilter = maskBase.magFilter = THREE.LinearFilter;
     maskBase.generateMipmaps = false;

@@ -96,9 +96,9 @@ Route names are defined via `definePageMeta({ name: "xxx" })` in each page file 
 ## Content Pipeline
 
 Markdown posts live in `content/posts/`. Run `generate:content` to:
-1. Parse Markdown + frontmatter → `src/generated/post-index.json`
+1. Parse Markdown + frontmatter → `public/post-index.json` (lightweight metadata) + `public/post-search.json` (lazy-loaded full-text corpus)
 2. Copy/optimise images → `public/content-assets/`
-3. Output individual post JSON files to `public/content/`
+3. Output individual post JSON files to `src/generated/posts/` (served at `/articles/*.json`)
 
 Generated files must NOT be committed except via the CI content-generation step.
 

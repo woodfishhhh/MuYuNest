@@ -243,49 +243,49 @@
     {
       "title": "Hono",
       "color": "#e36002",
-      "img": "https://api.iconify.design/simple-icons/hono.svg",
+      "img": "/remote-assets/5acf7920e4b554cff18f2c684050e334a2a1f98e.svg",
       "officialUrl": "https://hono.dev/"
     },
     {
       "title": "Zod",
       "color": "#3e67b1",
-      "img": "https://api.iconify.design/simple-icons/zod.svg",
+      "img": "/remote-assets/815e2670214e218da82dc1f4340a0eb7b0cf7b2b.svg",
       "officialUrl": "https://zod.dev/"
     },
     {
       "title": "Drizzle ORM",
       "color": "#c5f74f",
-      "img": "https://api.iconify.design/simple-icons/drizzle.svg",
+      "img": "/remote-assets/363d972c4b0cb6cf37cb8d1ebbd246080cb7d15c.svg",
       "officialUrl": "https://orm.drizzle.team/"
     },
     {
       "title": "Prisma",
       "color": "#2d3748",
-      "img": "https://api.iconify.design/simple-icons/prisma.svg",
+      "img": "/remote-assets/4c25a135dade37b1e46675b28b2b0891ad9dbfe0.svg",
       "officialUrl": "https://www.prisma.io/"
     },
     {
       "title": "TanStack Start",
       "color": "#ff4154",
-      "img": "https://api.iconify.design/simple-icons/tanstack.svg",
+      "img": "/remote-assets/66d67d3131559b3f2350b3dae7d6ef20cf72af86.svg",
       "officialUrl": "https://tanstack.com/start"
     },
     {
       "title": "Turborepo",
       "color": "#ef4444",
-      "img": "https://api.iconify.design/simple-icons/turborepo.svg",
+      "img": "/remote-assets/1b0cbfd23a0bc1c1bd47e051aa8a20484e01b1d3.svg",
       "officialUrl": "https://turborepo.com/"
     },
     {
       "title": "MCP",
       "color": "#ffffff",
-      "img": "https://api.iconify.design/simple-icons/modelcontextprotocol.svg",
+      "img": "/remote-assets/8935c304911ae46c1ade8213357df81ef531d76d.svg",
       "officialUrl": "https://modelcontextprotocol.io/"
     },
     {
       "title": "Nginx",
       "color": "#009639",
-      "img": "https://api.iconify.design/simple-icons/nginx.svg",
+      "img": "/remote-assets/536451ca5f20472a2fa03a1f098a03feea75da9f.svg",
       "officialUrl": "https://nginx.org/"
     }
   ],

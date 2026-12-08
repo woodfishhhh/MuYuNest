@@ -552,7 +552,7 @@ function containsPoint(bounds: WorksOrbitCardScreenBounds, p: THREE.Vector2) {
   return true;
 }
 
-function constrainOrbitToViewport(
+export function constrainOrbitToViewport(
   camera: THREE.PerspectiveCamera,
   position: THREE.Vector3,
   scale: number,
@@ -827,6 +827,39 @@ function createBackdropTexture(width: number, height: number) {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   return tex;
+}
+
+/**
+ * Computes bounded card hover tilt while guarding against zero/non-finite
+ * projected half-extents so division by zero can never poison `hoverTilt`
+ * with `NaN`.
+ */
+export function computeCardHoverTilt(
+  pointerNdc: { x: number; y: number } | null | undefined,
+  hit: { x: number; y: number; halfWidth: number; halfHeight: number } | null | undefined,
+  maxTilt = HOVER_MAX_TILT,
+): { x: number; y: number } {
+  if (
+    !pointerNdc ||
+    !hit ||
+    !Number.isFinite(hit.halfWidth) ||
+    !Number.isFinite(hit.halfHeight) ||
+    hit.halfWidth <= 0 ||
+    hit.halfHeight <= 0 ||
+    !Number.isFinite(pointerNdc.x) ||
+    !Number.isFinite(pointerNdc.y) ||
+    !Number.isFinite(hit.x) ||
+    !Number.isFinite(hit.y)
+  ) {
+    return { x: 0, y: 0 };
+  }
+  const safeMaxTilt = Number.isFinite(maxTilt) && maxTilt >= 0 ? maxTilt : HOVER_MAX_TILT;
+  const rawX = (pointerNdc.y - hit.y) / hit.halfHeight;
+  const rawY = (pointerNdc.x - hit.x) / hit.halfWidth;
+  return {
+    x: (Number.isFinite(rawX) ? clamp(rawX, -1, 1) : Math.sign(rawX) || 0) * safeMaxTilt,
+    y: (Number.isFinite(rawY) ? clamp(rawY, -1, 1) : Math.sign(rawY) || 0) * safeMaxTilt,
+  };
 }
 
 export function createWorksOrbitCards({
@@ -1226,16 +1259,13 @@ export function createWorksOrbitCards({
         const prevHit = prevScreenHits.get(card.work.slug);
         const tiltActive =
           hovered && !activeDrag && Boolean(pointerNdc) && Boolean(prevHit) && !reducedMotion;
-        const tiltX = tiltActive
-          ? clamp((pointerNdc!.y - prevHit!.y) / prevHit!.halfHeight, -1, 1) * HOVER_MAX_TILT
-          : 0;
-        const tiltY = tiltActive
-          ? clamp((pointerNdc!.x - prevHit!.x) / prevHit!.halfWidth, -1, 1) * HOVER_MAX_TILT
-          : 0;
+        const nextTilt = tiltActive
+          ? computeCardHoverTilt(pointerNdc, prevHit, HOVER_MAX_TILT)
+          : { x: 0, y: 0 };
         const tiltLerp = reducedMotion ? 1 : lerpAlpha(delta, 10);
         card.hoverTilt.set(
-          THREE.MathUtils.lerp(card.hoverTilt.x, tiltX, tiltLerp),
-          THREE.MathUtils.lerp(card.hoverTilt.y, tiltY, tiltLerp),
+          THREE.MathUtils.lerp(card.hoverTilt.x, nextTilt.x, tiltLerp),
+          THREE.MathUtils.lerp(card.hoverTilt.y, nextTilt.y, tiltLerp),
         );
 
         if (activeDrag) {

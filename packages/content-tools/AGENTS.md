@@ -24,10 +24,10 @@ vitest run        # unit tests
 |---|---|
 | `apps/blog/content/posts/` | Markdown source files (frontmatter + content) |
 | `apps/blog/content/source/` | Source images referenced in posts |
-| `apps/blog/src/generated/` | **Output**: `post-index.json`, individual post JSON |
-| `apps/blog/public/content/` | **Output**: individual post JSON for runtime fetch |
+| `apps/blog/src/generated/` | **Output**: `author.json`, `friends.json`, individual post JSON in `posts/` |
 | `apps/blog/public/content-assets/` | **Output**: optimised images |
-| `apps/blog/public/post-index.json` | **Output**: post listing index |
+| `apps/blog/public/post-index.json` | **Output**: lightweight post listing & routing metadata index (without `searchText`) |
+| `apps/blog/public/post-search.json` | **Output**: `{ [canonicalSlug]: searchText }` full-text search corpus (lazy-loaded on demand) |
 
 ## Source Layout
 

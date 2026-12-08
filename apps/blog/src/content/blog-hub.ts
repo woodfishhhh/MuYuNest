@@ -20,10 +20,7 @@ export interface BlogFilters {
   tag?: string;
 }
 
-interface SearchDoc {
-  summary: string;
-  full: string;
-}
+export type PostSearchCorpus = Readonly<Record<string, string>>;
 
 interface FacetBuckets {
   facets: BlogFacets;
@@ -37,23 +34,56 @@ interface CollectionIndex {
   facetBuckets?: FacetBuckets;
   sorted: Partial<Record<BlogSortKey, PostSummary[]>>;
   queryCache: Map<string, PostSummary[]>;
+  corpusQueryCaches: WeakMap<PostSearchCorpus, Map<string, PostSummary[]>>;
 }
 
-const searchDocuments = new WeakMap<PostSummary, SearchDoc>();
+const summaryDocs = new WeakMap<PostSummary, string>();
+const inlineFullDocs = new WeakMap<PostSummary, string>();
+const corpusFullDocs = new WeakMap<PostSearchCorpus, WeakMap<PostSummary, string>>();
 const publishedTimes = new WeakMap<PostSummary, number>();
 const collectionIndices = new WeakMap<PostSummary[], CollectionIndex>();
 const titleCollator = new Intl.Collator("zh-Hans-CN");
 
-function searchDocument(post: PostSummary): SearchDoc {
-  let doc = searchDocuments.get(post);
-  if (!doc) {
-    const summary = normalizeQuery(
+function getSummaryDoc(post: PostSummary): string {
+  let summary = summaryDocs.get(post);
+  if (summary === undefined) {
+    summary = normalizeQuery(
       [post.title, post.excerpt, post.type, ...post.categories, ...post.tags].join(" "),
     );
-    doc = { summary, full: `${summary} ${normalizeQuery(post.searchText)}` };
-    searchDocuments.set(post, doc);
+    summaryDocs.set(post, summary);
   }
-  return doc;
+  return summary;
+}
+
+function getFullSearchDoc(post: PostSummary, searchCorpus?: PostSearchCorpus | null): string {
+  if (post.searchText !== undefined) {
+    let full = inlineFullDocs.get(post);
+    if (full === undefined) {
+      full = `${getSummaryDoc(post)} ${normalizeQuery(post.searchText)}`;
+      inlineFullDocs.set(post, full);
+    }
+    return full;
+  }
+  if (!searchCorpus) {
+    return getSummaryDoc(post);
+  }
+  let postMap = corpusFullDocs.get(searchCorpus);
+  if (!postMap) {
+    postMap = new WeakMap<PostSummary, string>();
+    corpusFullDocs.set(searchCorpus, postMap);
+  }
+  let full = postMap.get(post);
+  if (full === undefined) {
+    full = `${getSummaryDoc(post)} ${normalizeQuery(searchCorpus[post.canonicalSlug])}`;
+    postMap.set(post, full);
+  }
+  return full;
+}
+
+export function needsFullTextSearch(query: string | undefined): boolean {
+  const normalized = normalizeQuery(query);
+  if (!normalized) return false;
+  return normalized.length >= 8 || normalized.includes(" ");
 }
 
 function publishedTime(post: PostSummary): number {
@@ -91,6 +121,7 @@ function getCollectionIndex(posts: PostSummary[]): CollectionIndex {
       length: posts.length,
       sorted: {},
       queryCache: new Map(),
+      corpusQueryCaches: new WeakMap(),
     };
     collectionIndices.set(posts, index);
   }
@@ -123,7 +154,11 @@ function getFacetBuckets(posts: PostSummary[], index: CollectionIndex): FacetBuc
   return index.facetBuckets;
 }
 
-export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {}) {
+export function filterBlogPosts(
+  posts: PostSummary[],
+  filters: BlogFilters = {},
+  searchCorpus?: PostSearchCorpus | null,
+) {
   const query = normalizeQuery(filters.query);
   const selectedType = filters.type?.trim() ?? "";
   const selectedCategory = filters.category?.trim() ?? "";
@@ -134,8 +169,20 @@ export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {})
   }
 
   const index = getCollectionIndex(posts);
+  const terms = query ? query.split(" ") : [];
+  const useFullText = query.length >= 8 || terms.length >= 2;
+  const activeQueryCache = (() => {
+    if (!useFullText || !searchCorpus) return index.queryCache;
+    let corpusCache = index.corpusQueryCaches.get(searchCorpus);
+    if (!corpusCache) {
+      corpusCache = new Map();
+      index.corpusQueryCaches.set(searchCorpus, corpusCache);
+    }
+    return corpusCache;
+  })();
+
   const cacheKey = `${selectedType}\0${selectedCategory}\0${selectedTag}\0${query}`;
-  const cachedResult = index.queryCache.get(cacheKey);
+  const cachedResult = activeQueryCache.get(cacheKey);
   if (cachedResult) {
     return [...cachedResult];
   }
@@ -161,26 +208,22 @@ export function filterBlogPosts(posts: PostSummary[], filters: BlogFilters = {})
     }
   }
 
-  const terms = query ? query.split(" ") : [];
-  const useFullText = query.length >= 8 || terms.length >= 2;
-
   const result = candidates.filter((post) => {
     if (selectedType && post.type !== selectedType) return false;
     if (selectedCategory && !post.categories.includes(selectedCategory)) return false;
     if (selectedTag && !post.tags.includes(selectedTag)) return false;
     if (!query) return true;
-    const doc = searchDocument(post);
-    const haystack = useFullText ? doc.full : doc.summary;
+    const haystack = useFullText ? getFullSearchDoc(post, searchCorpus) : getSummaryDoc(post);
     for (let i = 0; i < terms.length; i++) {
       if (!haystack.includes(terms[i])) return false;
     }
     return true;
   });
 
-  if (index.queryCache.size >= 64) {
-    index.queryCache.clear();
+  if (activeQueryCache.size >= 64) {
+    activeQueryCache.clear();
   }
-  index.queryCache.set(cacheKey, result);
+  activeQueryCache.set(cacheKey, result);
   return [...result];
 }
 

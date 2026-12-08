@@ -14,7 +14,7 @@ const props = defineProps<{ activePage?: string; documentation?: boolean }>();
 const siteStore = useSiteStore();
 const { theme, toggleThemeAt } = useTheme();
 const isOpen = shallowRef(false);
-const avatarUrl = `${getBaseUrl()}favicon.png`;
+const avatarUrl = `${getBaseUrl()}nav-avatar.webp`;
 const navRoot = useTemplateRef<HTMLElement>("navRoot");
 const menuToggleButton = useTemplateRef<HTMLButtonElement>("menuToggleButton");
 

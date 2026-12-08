@@ -33,7 +33,7 @@ export interface GeneratedPostIndexEntry {
   publishedLabel: string;
   excerpt: string;
   type: string;
-  searchText: string;
+  searchText?: string;
   readingMinutes: number;
   coverImage: string | null;
   categories: string[];
@@ -83,6 +83,7 @@ export interface GeneratedFriendLink {
 export interface SiteContentBuildResult {
   renderDiagnostics: RenderDiagnostic[];
   postIndex: GeneratedPostIndexEntry[];
+  postSearch: Record<string, string>;
   postsBySlug: Record<string, GeneratedPostArticle>;
   author: GeneratedAuthorProfile;
   friendLinks: GeneratedFriendLink[];
@@ -668,7 +669,6 @@ export async function buildSiteContent(
       publishedLabel: formatPublishedDate(publishedAt),
       excerpt: cached.excerpt,
       type: postType,
-      searchText: cached.searchText,
       readingMinutes: cached.readingMinutes,
       coverImage,
       categories,
@@ -676,17 +676,19 @@ export async function buildSiteContent(
       html: cached.html,
       toc: cached.toc,
     };
-    return { entry, diagnostics: cached.diagnostics };
+    return { entry, searchText: cached.searchText, diagnostics: cached.diagnostics };
   });
 
   const renderDiagnostics: RenderDiagnostic[] = [];
   const postsBySlug: Record<string, GeneratedPostArticle> = {};
   const postIndex: GeneratedPostIndexEntry[] = [];
-  for (const { entry, diagnostics } of builtPosts) {
+  const rawPostSearch = new Map<string, string>();
+  for (const { entry, searchText, diagnostics } of builtPosts) {
     renderDiagnostics.push(...diagnostics);
     postsBySlug[entry.canonicalSlug] = entry;
     const { html: _h, toc: _t, ...indexEntry } = entry;
     postIndex.push(indexEntry);
+    rawPostSearch.set(entry.canonicalSlug, searchText);
   }
 
   if (
@@ -713,6 +715,10 @@ export async function buildSiteContent(
     entry.aliases = postsBySlug[entry.canonicalSlug]!.aliases = safeAliases;
   }
   postIndex.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  const postSearch: Record<string, string> = {};
+  for (const entry of postIndex) {
+    postSearch[entry.canonicalSlug] = rawPostSearch.get(entry.canonicalSlug) ?? "";
+  }
 
   const [author, friendLinks] = await Promise.all([
     buildAuthorProfile({
@@ -732,5 +738,5 @@ export async function buildSiteContent(
     ),
   ]);
 
-  return { renderDiagnostics, postIndex, postsBySlug, author, friendLinks };
+  return { renderDiagnostics, postIndex, postSearch, postsBySlug, author, friendLinks };
 }

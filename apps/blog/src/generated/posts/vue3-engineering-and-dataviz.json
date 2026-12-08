@@ -9,7 +9,6 @@
   "publishedLabel": "Jul 13, 2026",
   "excerpt": "工程化配置和性能调优经常出现两个极端：要么拿开发期 Vite 代理当线上架构用、把私钥塞进 VITE 环境变量里打包进客户端；要么写大屏看板时直接让模板绑定一堆未校验的上游嵌套字段，组件卸载时忘记销毁 ECharts 实例和 ResizeObserver，导致切换页面几轮后浏览器内存飙升。把构建边界...",
   "type": "Notes",
-  "searchText": "Vue 3 工程化、性能优化与 ECharts 大屏实战 Notes 前端开发 Vue 3 Vite ECharts 性能优化 工程化 工程化配置和性能调优经常出现两个极端：要么拿开发期 Vite 代理当线上架构用、把私钥塞进 环境变量里打包进客户端；要么写大屏看板时直接让模板绑定一堆未校验的上游嵌套字段，组件卸载时忘记销毁 ECharts 实例和 ，导致切换页面几轮后浏览器内存飙升。把构建边界、渲染开销和第三方实例生命周期理顺，这套基础设施才算真正可靠。 Vite 环境变量、代理与 Webpack 模块图对比 环境变量的静态替换与安全红线 Vite 按优先级加载 、 、 、 。默认只有带 前缀的变量会暴露给浏览器代码，且值在 构建期 就会被静态字面量替换进 JS 产物中。 所有注入 的变量在生产 JS 产物里对用户完全明文可见，绝不允许写入数据库密码或服务端 API Secret；同时，同一份构建产物如果要部署到多套环境动态切换接口地址，不能依赖改 文件，而应由服务器在启动或请求时下发运行时配置。 开发期前端（5173）和本地 API 服务（3333）不同源时，在 用 转发 （注意根据后端真实前缀决定是否保留 ）。这套代理只在 内存里有效，线上必须交给 Nginx 反向代理或服务端明确的 Origin 白名单 CORS（带 时 不可为 ）。 Webpack 5 模块图对照 理解 Webpack 5 的构建心智模型有助于排查复杂老项目或定制构建插件： Webpack 5 已内置 和 ，不再需要 或 ；使用 时需配合 并挂载 。需要注意 Vite 与 Webpack 的配置字段和插件生态不能直接互换，外部 CDN（ ）也会引入网络可用性、CSP/SRI 和多版本对齐风险，应先做包体积分析再决定是否拆包。 UnoCSS 原子化与 渲染函数边界 UnoCSS 按需引擎 UnoCSS 按源码中真实出现过的 token 按需生成 CSS（Vite 集成使用 与 ），相比传统样式表大幅减少了冗余类名，但也带来了静态提取限制： 绝对不要在运行时用模板字符串拼接类名（如 ` bg ${color} 500 h() h() h() h() vue @vue/compiler sfc generic=\"T\" defineOptions name inheritAttrs defineSlots defineModel defineProps() LCP item.id :key min height registerMap setOption name DashboardPayload | null v else if=\"data\" ResizeObserver chart.resize()`，而非仅靠页面初始化尺寸。",
   "readingMinutes": 4,
   "coverImage": null,
   "categories": [
