@@ -46,6 +46,22 @@ export function shouldRunSceneHoverRaycast(elapsed: number, lastRunAt: number) {
   );
 }
 
+export interface WorksHoverPickGate {
+  pointerMoved: boolean;
+  cardsTransformActive: boolean;
+  stateDirty: boolean;
+  isInteracting: boolean;
+}
+
+export function shouldRunWorksHoverPick({
+  pointerMoved,
+  cardsTransformActive,
+  stateDirty,
+  isInteracting,
+}: WorksHoverPickGate): boolean {
+  return pointerMoved || cardsTransformActive || stateDirty || isInteracting;
+}
+
 export function resolveScenePointerDownAction({
   mode,
   worksViewMode,

@@ -88,12 +88,17 @@ interface WorksOrbitCardsUpdateOptions {
 export interface WorksOrbitCards {
   group: THREE.Group;
   beginDrag: (hit: WorksOrbitCardHit, pointerNdc: THREE.Vector2) => void;
-  captureBackdrop: (renderer: THREE.WebGLRenderer) => void;
+  captureBackdrop: (
+    renderer: THREE.WebGLRenderer,
+    scene?: THREE.Scene,
+    camera?: THREE.Camera,
+  ) => void;
   clearInteraction: () => void;
   dispose: () => void;
   drag: (pointerNdc: THREE.Vector2) => void;
   getActionScreenBounds: (hit: WorksOrbitCardHit) => WorksOrbitCardScreenBounds | null;
   getScreenBounds: (slug: string) => WorksOrbitCardScreenBounds | null;
+  hasActiveTransform: () => boolean;
   isInteracting: () => boolean;
   isLayoutTransitioning: () => boolean;
   pick: (raycaster: THREE.Raycaster, pointerNdc?: THREE.Vector2) => WorksOrbitCardHit | null;
@@ -124,9 +129,21 @@ interface CardInteractionState {
   startScale: number;
 }
 
-interface CardScreenHit extends WorksOrbitCardScreenBounds {
-  actions: Record<WorksOrbitCardAction, WorksOrbitCardScreenBounds>;
-  corners: NonNullable<WorksOrbitCardScreenBounds["corners"]>;
+interface MutableCorner {
+  x: number;
+  y: number;
+}
+
+interface MutableScreenBounds {
+  corners: [MutableCorner, MutableCorner, MutableCorner, MutableCorner];
+  halfHeight: number;
+  halfWidth: number;
+  x: number;
+  y: number;
+}
+
+interface CardScreenHit extends MutableScreenBounds {
+  actions: Record<WorksOrbitCardAction, MutableScreenBounds>;
   frontness: number;
   renderOrder: number;
   githubHit: WorksOrbitCardHit;
@@ -188,6 +205,21 @@ const CASE_Y_OFFSET_PX = 18;
 const HOVER_MAX_TILT = THREE.MathUtils.degToRad(6.5);
 const ORBIT_SAFE_AREA = { bottom: 32, side: 24, top: 104 } as const;
 export const WORKS_ORBIT_CARD_RENDER_LAYER = 1;
+export const BACKDROP_DOWNSAMPLE_SCALE = 0.5;
+
+export function resolveBackdropTargetSize(
+  drawingWidth: number,
+  drawingHeight: number,
+  scale = BACKDROP_DOWNSAMPLE_SCALE,
+) {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? Math.min(scale, 1) : BACKDROP_DOWNSAMPLE_SCALE;
+  const safeW = Number.isFinite(drawingWidth) ? Math.max(drawingWidth, 1) : 1;
+  const safeH = Number.isFinite(drawingHeight) ? Math.max(drawingHeight, 1) : 1;
+  return {
+    width: Math.max(1, Math.round(safeW * safeScale)),
+    height: Math.max(1, Math.round(safeH * safeScale)),
+  };
+}
 
 export const LIQUID_GLASS_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -286,6 +318,7 @@ export const LIQUID_GLASS_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 // Reusable scratch objects eliminate per-frame heap allocations.
+const WHITE_COLOR = new THREE.Color(0xffffff);
 const orbitPos = new THREE.Vector3();
 const casePos = new THREE.Vector3();
 const resolvedPos = new THREE.Vector3();
@@ -301,6 +334,16 @@ const lastCenter = new THREE.Vector3();
 const fbSize = new THREE.Vector2();
 const screenPos = new THREE.Vector3();
 const projCorner = new THREE.Vector3();
+const orbitRadiiScratch = { radiusX: 6.2, radiusY: 2.6, radiusZ: 6.2 };
+const orbitFrameScratch: WorksOrbitCardFrame = {
+  angle: 0,
+  depth: 0,
+  frontness: 0,
+  opacity: 1,
+  position: { x: 0, y: 0, z: 0 },
+  scale: 1,
+};
+const hoverTiltScratch = { x: 0, y: 0 };
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
 const round = (v: number) => Math.round(v * 1e4) / 1e4;
 const lerpAlpha = (delta: number, speed: number) => 1 - Math.exp(-Math.max(delta, 0) * speed);
@@ -309,7 +352,39 @@ const easePickup = (t: number) => {
   const s = clamp(t, 0, 1);
   return s * s * (3 - 2 * s);
 };
-let lastRadii = getWorksOrbitRadii(1440);
+const lastRadii = { radiusX: 9, radiusY: 2.4, radiusZ: 7.578947368421052 };
+
+function writeWorksOrbitCardFrame(
+  out: WorksOrbitCardFrame,
+  centerX: number,
+  centerY: number,
+  centerZ: number,
+  count: number,
+  elapsed: number,
+  index: number,
+  radiusX: number,
+  radiusY: number,
+  radiusZ: number,
+  phaseOffset: number,
+  reducedMotion: boolean,
+): WorksOrbitCardFrame {
+  const angle =
+    (index / Math.max(count, 1)) * TAU -
+    Math.PI * 0.12 +
+    phaseOffset +
+    (reducedMotion ? 0 : elapsed * ORBIT_SPEED);
+  const depth = Math.sin(angle);
+  const frontness = (depth + 1) / 2;
+  out.angle = round(angle);
+  out.depth = round(depth);
+  out.frontness = round(frontness);
+  out.opacity = 1;
+  out.position.x = round(centerX + Math.cos(angle) * radiusX);
+  out.position.y = round(centerY - 0.32 + depth * radiusY);
+  out.position.z = round(centerZ + depth * radiusZ);
+  out.scale = round(0.86 - frontness * 0.16);
+  return out;
+}
 
 export function createWorksOrbitCardFrame({
   center = { x: 0, y: 0, z: 0 },
@@ -322,33 +397,41 @@ export function createWorksOrbitCardFrame({
   phaseOffset = 0,
   reducedMotion = false,
 }: WorksOrbitCardFrameOptions): WorksOrbitCardFrame {
-  const angle =
-    (index / Math.max(count, 1)) * TAU -
-    Math.PI * 0.12 +
-    phaseOffset +
-    (reducedMotion ? 0 : elapsed * ORBIT_SPEED);
-  const depth = Math.sin(angle);
-  const frontness = (depth + 1) / 2;
-  return {
-    angle: round(angle),
-    depth: round(depth),
-    frontness: round(frontness),
-    opacity: 1,
-    position: {
-      x: round(center.x + Math.cos(angle) * radiusX),
-      y: round(center.y - 0.32 + depth * radiusY),
-      z: round(center.z + depth * radiusZ),
+  return writeWorksOrbitCardFrame(
+    {
+      angle: 0,
+      depth: 0,
+      frontness: 0,
+      opacity: 1,
+      position: { x: 0, y: 0, z: 0 },
+      scale: 1,
     },
-    scale: round(0.86 - frontness * 0.16),
-  };
+    center.x,
+    center.y,
+    center.z,
+    count,
+    elapsed,
+    index,
+    radiusX,
+    radiusY,
+    radiusZ,
+    phaseOffset,
+    reducedMotion,
+  );
+}
+
+function writeWorksOrbitRadii(
+  width: number,
+  out: { radiusX: number; radiusY: number; radiusZ: number },
+) {
+  out.radiusX = clamp(width / 160, 6.2, 9.2);
+  out.radiusY = clamp(width / 600, 2.1, 2.6);
+  out.radiusZ = clamp(width / 190, 6.2, 8.2);
+  return out;
 }
 
 export function getWorksOrbitRadii(width: number) {
-  return {
-    radiusX: clamp(width / 160, 6.2, 9.2),
-    radiusY: clamp(width / 600, 2.1, 2.6),
-    radiusZ: clamp(width / 190, 6.2, 8.2),
-  };
+  return writeWorksOrbitRadii(width, { radiusX: 0, radiusY: 0, radiusZ: 0 });
 }
 
 export const isWorksLaunchZone = (p: THREE.Vector2) =>
@@ -483,54 +566,90 @@ function getDragScale(camera: THREE.PerspectiveCamera, frameScale: number, stren
   return THREE.MathUtils.lerp(minScale, Math.max(minScale, maxScale), strength);
 }
 
-function projectBounds(
+function createMutableScreenBounds(): MutableScreenBounds {
+  return {
+    corners: [
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+    ],
+    halfHeight: 0,
+    halfWidth: 0,
+    x: 0,
+    y: 0,
+  };
+}
+
+function createCardScreenHit(
+  liveHit: WorksOrbitCardHit,
+  githubHit: WorksOrbitCardHit,
+): CardScreenHit {
+  return {
+    ...createMutableScreenBounds(),
+    actions: {
+      live: createMutableScreenBounds(),
+      github: createMutableScreenBounds(),
+    },
+    frontness: 0,
+    renderOrder: 0,
+    githubHit,
+    liveHit,
+  };
+}
+
+function writeProjectBounds(
   camera: THREE.PerspectiveCamera,
   group: THREE.Group,
   rect: WorksLocalRect,
-): WorksOrbitCardScreenBounds {
-  const project = (x: number, y: number) => {
-    projCorner.set(x, y, 0.03).applyMatrix4(group.matrixWorld).project(camera);
-    return { x: projCorner.x, y: projCorner.y };
-  };
-  const c0 = project(rect.left, rect.top);
-  const c1 = project(rect.right, rect.top);
-  const c2 = project(rect.right, rect.bottom);
-  const c3 = project(rect.left, rect.bottom);
+  out: MutableScreenBounds,
+): MutableScreenBounds {
+  const c0 = out.corners[0];
+  const c1 = out.corners[1];
+  const c2 = out.corners[2];
+  const c3 = out.corners[3];
+  projCorner.set(rect.left, rect.top, 0.03).applyMatrix4(group.matrixWorld).project(camera);
+  c0.x = projCorner.x;
+  c0.y = projCorner.y;
+  projCorner.set(rect.right, rect.top, 0.03).applyMatrix4(group.matrixWorld).project(camera);
+  c1.x = projCorner.x;
+  c1.y = projCorner.y;
+  projCorner.set(rect.right, rect.bottom, 0.03).applyMatrix4(group.matrixWorld).project(camera);
+  c2.x = projCorner.x;
+  c2.y = projCorner.y;
+  projCorner.set(rect.left, rect.bottom, 0.03).applyMatrix4(group.matrixWorld).project(camera);
+  c3.x = projCorner.x;
+  c3.y = projCorner.y;
+
   const left = Math.min(c0.x, c1.x, c2.x, c3.x);
   const right = Math.max(c0.x, c1.x, c2.x, c3.x);
   const bottom = Math.min(c0.y, c1.y, c2.y, c3.y);
   const top = Math.max(c0.y, c1.y, c2.y, c3.y);
-  return {
-    corners: [c0, c1, c2, c3],
-    halfHeight: (top - bottom) / 2,
-    halfWidth: (right - left) / 2,
-    x: (left + right) / 2,
-    y: (top + bottom) / 2,
-  };
+  out.halfHeight = (top - bottom) / 2;
+  out.halfWidth = (right - left) / 2;
+  out.x = (left + right) / 2;
+  out.y = (top + bottom) / 2;
+  return out;
 }
 
-function buildScreenHit(
+function writeScreenHit(
   camera: THREE.PerspectiveCamera,
   cardGroup: THREE.Group,
   liveHit: WorksOrbitCardHit,
   githubHit: WorksOrbitCardHit,
   frontness: number,
   renderOrder: number,
+  out: CardScreenHit,
 ): CardScreenHit {
   cardGroup.updateWorldMatrix(true, false);
-  const cardBounds = projectBounds(camera, cardGroup, WORKS_CARD_LOCAL_RECT);
-  return {
-    ...cardBounds,
-    corners: cardBounds.corners!,
-    actions: {
-      live: projectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.live),
-      github: projectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.github),
-    },
-    frontness,
-    renderOrder,
-    githubHit,
-    liveHit,
-  };
+  writeProjectBounds(camera, cardGroup, WORKS_CARD_LOCAL_RECT, out);
+  writeProjectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.live, out.actions.live);
+  writeProjectBounds(camera, cardGroup, WORKS_ACTION_LOCAL_RECTS.github, out.actions.github);
+  out.frontness = frontness;
+  out.renderOrder = renderOrder;
+  out.liveHit = liveHit;
+  out.githubHit = githubHit;
+  return out;
 }
 
 function containsPoint(bounds: WorksOrbitCardScreenBounds, p: THREE.Vector2) {
@@ -822,6 +941,16 @@ export function createWorksLiquidGlassMaterial(backdropTexture: THREE.Texture, t
   return material;
 }
 
+function createBackdropRenderTarget(width: number, height: number) {
+  return new THREE.WebGLRenderTarget(width, height, {
+    depthBuffer: true,
+    generateMipmaps: false,
+    magFilter: THREE.LinearFilter,
+    minFilter: THREE.LinearFilter,
+    stencilBuffer: false,
+  });
+}
+
 function createBackdropTexture(width: number, height: number) {
   const tex = new THREE.FramebufferTexture(width, height);
   tex.magFilter = THREE.LinearFilter;
@@ -829,12 +958,8 @@ function createBackdropTexture(width: number, height: number) {
   return tex;
 }
 
-/**
- * Computes bounded card hover tilt while guarding against zero/non-finite
- * projected half-extents so division by zero can never poison `hoverTilt`
- * with `NaN`.
- */
-export function computeCardHoverTilt(
+function writeCardHoverTilt(
+  out: { x: number; y: number },
   pointerNdc: { x: number; y: number } | null | undefined,
   hit: { x: number; y: number; halfWidth: number; halfHeight: number } | null | undefined,
   maxTilt = HOVER_MAX_TILT,
@@ -851,15 +976,29 @@ export function computeCardHoverTilt(
     !Number.isFinite(hit.x) ||
     !Number.isFinite(hit.y)
   ) {
-    return { x: 0, y: 0 };
+    out.x = 0;
+    out.y = 0;
+    return out;
   }
   const safeMaxTilt = Number.isFinite(maxTilt) && maxTilt >= 0 ? maxTilt : HOVER_MAX_TILT;
   const rawX = (pointerNdc.y - hit.y) / hit.halfHeight;
   const rawY = (pointerNdc.x - hit.x) / hit.halfWidth;
-  return {
-    x: (Number.isFinite(rawX) ? clamp(rawX, -1, 1) : Math.sign(rawX) || 0) * safeMaxTilt,
-    y: (Number.isFinite(rawY) ? clamp(rawY, -1, 1) : Math.sign(rawY) || 0) * safeMaxTilt,
-  };
+  out.x = (Number.isFinite(rawX) ? clamp(rawX, -1, 1) : Math.sign(rawX) || 0) * safeMaxTilt;
+  out.y = (Number.isFinite(rawY) ? clamp(rawY, -1, 1) : Math.sign(rawY) || 0) * safeMaxTilt;
+  return out;
+}
+
+/**
+ * Computes bounded card hover tilt while guarding against zero/non-finite
+ * projected half-extents so division by zero can never poison `hoverTilt`
+ * with `NaN`.
+ */
+export function computeCardHoverTilt(
+  pointerNdc: { x: number; y: number } | null | undefined,
+  hit: { x: number; y: number; halfWidth: number; halfHeight: number } | null | undefined,
+  maxTilt = HOVER_MAX_TILT,
+): { x: number; y: number } {
+  return writeCardHoverTilt({ x: 0, y: 0 }, pointerNdc, hit, maxTilt);
 }
 
 export function createWorksOrbitCards({
@@ -873,7 +1012,8 @@ export function createWorksOrbitCards({
   group.name = "works-orbit-cards";
   group.visible = false;
 
-  let backdropTexture = createBackdropTexture(1, 1);
+  const backdropTarget = createBackdropRenderTarget(1, 1);
+  let fallbackBackdropTexture: THREE.FramebufferTexture | null = null;
   const cardGeometry = new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
   const makeHitGeo = (r: WorksLocalRect) =>
     new THREE.PlaneGeometry(r.right - r.left, r.top - r.bottom);
@@ -881,7 +1021,9 @@ export function createWorksOrbitCards({
     live: makeHitGeo(WORKS_ACTION_LOCAL_RECTS.live),
     github: makeHitGeo(WORKS_ACTION_LOCAL_RECTS.github),
   };
-  // visible: false skips all 10 invisible hit-mesh draw calls while preserving Three.js Raycaster hits.
+  // Keeping hit meshes on WORKS_ORBIT_CARD_RENDER_LAYER with visible: false ensures
+  // they never enter the Layer 0 background pass or emit Layer 1 draw calls, while
+  // pickFallback enables WORKS_ORBIT_CARD_RENDER_LAYER on the Raycaster when needed.
   const hitMaterial = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
 
   const hitMeshes: THREE.Mesh[] = [];
@@ -920,7 +1062,7 @@ export function createWorksOrbitCards({
     cardMesh.renderOrder = 91;
     cardMesh.layers.set(WORKS_ORBIT_CARD_RENDER_LAYER);
 
-    const glassMaterial = createWorksLiquidGlassMaterial(backdropTexture, theme);
+    const glassMaterial = createWorksLiquidGlassMaterial(backdropTarget.texture, theme);
     glassMaterial.depthTest = true;
     const glassMesh = new THREE.Mesh(cardGeometry, glassMaterial);
     glassMesh.name = `work-card-glass-${work.slug}`;
@@ -937,6 +1079,7 @@ export function createWorksOrbitCards({
       const m = new THREE.Mesh(geo, hitMaterial);
       m.userData = hit;
       m.renderOrder = 120;
+      m.layers.set(WORKS_ORBIT_CARD_RENDER_LAYER);
       m.position.set((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, 0.03);
       return m;
     };
@@ -970,6 +1113,10 @@ export function createWorksOrbitCards({
       githubHit,
       hoverScale: 1,
       hoverTilt: new THREE.Vector2(),
+      screenHitBuffers: [
+        createCardScreenHit(liveHit, githubHit),
+        createCardScreenHit(liveHit, githubHit),
+      ] as [CardScreenHit, CardScreenHit],
       dispose() {
         disposed = true;
         texture.dispose();
@@ -995,6 +1142,9 @@ export function createWorksOrbitCards({
   let layoutTransitionElapsed = 0;
   let layoutTransitionStart = 0;
   let layoutTarget = 0;
+  let lastReducedMotion = false;
+  let lastVisible = false;
+  let screenHitParity: 0 | 1 = 0;
   const phaseOffsets = new Map<string, number>();
   const returnStates = new Map<string, CardReturnState>();
   let screenHits = new Map<string, CardScreenHit>();
@@ -1033,12 +1183,18 @@ export function createWorksOrbitCards({
   }
 
   function pickFallback(raycaster: THREE.Raycaster): WorksOrbitCardHit | null {
-    const hit = raycaster.intersectObjects(hitMeshes, false)[0]?.object.userData as
-      | Partial<WorksOrbitCardHit>
-      | undefined;
-    return hit?.slug && hit.action && hit.url
-      ? { action: hit.action, slug: hit.slug, url: hit.url }
-      : null;
+    const prevMask = raycaster.layers.mask;
+    raycaster.layers.enable(WORKS_ORBIT_CARD_RENDER_LAYER);
+    try {
+      const hit = raycaster.intersectObjects(hitMeshes, false)[0]?.object.userData as
+        | Partial<WorksOrbitCardHit>
+        | undefined;
+      return hit?.slug && hit.action && hit.url
+        ? { action: hit.action, slug: hit.slug, url: hit.url }
+        : null;
+    } finally {
+      raycaster.layers.mask = prevMask;
+    }
   }
 
   return {
@@ -1061,20 +1217,49 @@ export function createWorksOrbitCards({
       };
       hoveredSlug = card.work.slug;
     },
-    captureBackdrop(renderer) {
+    captureBackdrop(renderer, scene, camera) {
       renderer.getDrawingBufferSize(fbSize);
-      const w = Math.max(1, Math.round(fbSize.x));
-      const h = Math.max(1, Math.round(fbSize.y));
-      const img = backdropTexture.image as { height: number; width: number };
-      if (img.width !== w || img.height !== h) {
-        const prev = backdropTexture;
-        backdropTexture = createBackdropTexture(w, h);
-        for (const card of cards) card.glassMaterial.uniforms.uBackdrop.value = backdropTexture;
-        prev.dispose();
+      const fullW = Math.max(1, Math.round(fbSize.x));
+      const fullH = Math.max(1, Math.round(fbSize.y));
+      for (const card of cards) {
+        (card.glassMaterial.uniforms.uResolution.value as THREE.Vector2).set(fullW, fullH);
       }
-      for (const card of cards)
-        (card.glassMaterial.uniforms.uResolution.value as THREE.Vector2).set(w, h);
-      renderer.copyFramebufferToTexture(backdropTexture);
+      if (scene && camera && typeof renderer.setRenderTarget === "function") {
+        const targetSize = resolveBackdropTargetSize(fullW, fullH);
+        if (
+          backdropTarget.width !== targetSize.width ||
+          backdropTarget.height !== targetSize.height
+        ) {
+          backdropTarget.setSize(targetSize.width, targetSize.height);
+        }
+        for (const card of cards) {
+          if (card.glassMaterial.uniforms.uBackdrop.value !== backdropTarget.texture) {
+            card.glassMaterial.uniforms.uBackdrop.value = backdropTarget.texture;
+          }
+        }
+        const prevTarget = renderer.getRenderTarget();
+        const prevAutoClear = renderer.autoClear;
+        try {
+          renderer.setRenderTarget(backdropTarget);
+          renderer.autoClear = false;
+          renderer.clear(true, true, false);
+          renderer.render(scene, camera);
+        } finally {
+          renderer.setRenderTarget(prevTarget);
+          renderer.autoClear = prevAutoClear;
+        }
+        return;
+      }
+      const img = fallbackBackdropTexture?.image as { height: number; width: number } | undefined;
+      if (!fallbackBackdropTexture || img?.width !== fullW || img?.height !== fullH) {
+        const prev = fallbackBackdropTexture;
+        fallbackBackdropTexture = createBackdropTexture(fullW, fullH);
+        for (const card of cards) {
+          card.glassMaterial.uniforms.uBackdrop.value = fallbackBackdropTexture;
+        }
+        prev?.dispose();
+      }
+      renderer.copyFramebufferToTexture(fallbackBackdropTexture);
     },
     clearInteraction() {
       interaction = null;
@@ -1091,13 +1276,21 @@ export function createWorksOrbitCards({
     },
     dispose() {
       for (const card of cards) card.dispose();
-      backdropTexture.dispose();
+      backdropTarget.dispose();
+      fallbackBackdropTexture?.dispose();
+      fallbackBackdropTexture = null;
       cardGeometry.dispose();
       actionHitGeometries.live.dispose();
       actionHitGeometries.github.dispose();
       hitMaterial.dispose();
       group.clear();
     },
+    hasActiveTransform: () =>
+      interaction !== null ||
+      Math.abs(layoutProgress - layoutTarget) > LAYOUT_EPS ||
+      returnStates.size > 0 ||
+      (lastVisible && viewAlpha < 1) ||
+      (layoutProgress < 1 && !lastReducedMotion),
     isInteracting: () => interaction !== null,
     isLayoutTransitioning: () => Math.abs(layoutProgress - layoutTarget) > LAYOUT_EPS,
     pick(raycaster, pointerNdc) {
@@ -1210,17 +1403,22 @@ export function createWorksOrbitCards({
         return;
       }
 
-      const radii = getWorksOrbitRadii(viewport.width);
+      lastReducedMotion = reducedMotion;
+      lastVisible = visible;
+      const radii = writeWorksOrbitRadii(viewport.width, orbitRadiiScratch);
       const activePointer = interaction?.pointerNdc ?? pointerNdc;
       const px = (activePointer?.x ?? 0) * 0.5 + 0.5;
       const py = (activePointer?.y ?? 0) * 0.5 + 0.5;
       lastCenter.copy(center);
-      lastRadii = radii;
-      // Swap double-buffered maps instead of allocating a new Map every frame.
+      lastRadii.radiusX = radii.radiusX;
+      lastRadii.radiusY = radii.radiusY;
+      lastRadii.radiusZ = radii.radiusZ;
+      // Swap double-buffered maps and per-card hit buffers instead of allocating every frame.
       const tmp = prevScreenHits;
       prevScreenHits = screenHits;
       screenHits = tmp;
       screenHits.clear();
+      screenHitParity = screenHitParity === 0 ? 1 : 0;
 
       const needsCase = layoutProgress > 0;
       const needsOrbit = layoutProgress < 1;
@@ -1230,17 +1428,20 @@ export function createWorksOrbitCards({
         const card = cards[index]!;
         const frame =
           needsOrbit || interaction?.slug === card.work.slug
-            ? createWorksOrbitCardFrame({
-                center,
-                count: cards.length,
+            ? writeWorksOrbitCardFrame(
+                orbitFrameScratch,
+                center.x,
+                center.y,
+                center.z,
+                cards.length,
                 elapsed,
                 index,
-                phaseOffset: phaseOffsets.get(card.work.slug) ?? 0,
-                radiusX: radii.radiusX,
-                radiusY: radii.radiusY,
-                radiusZ: radii.radiusZ,
+                radii.radiusX,
+                radii.radiusY,
+                radii.radiusZ,
+                phaseOffsets.get(card.work.slug) ?? 0,
                 reducedMotion,
-              })
+              )
             : null;
         const frameFrontness = frame?.frontness ?? 1;
         const frameScale = frame?.scale ?? 1;
@@ -1259,13 +1460,16 @@ export function createWorksOrbitCards({
         const prevHit = prevScreenHits.get(card.work.slug);
         const tiltActive =
           hovered && !activeDrag && Boolean(pointerNdc) && Boolean(prevHit) && !reducedMotion;
-        const nextTilt = tiltActive
-          ? computeCardHoverTilt(pointerNdc, prevHit, HOVER_MAX_TILT)
-          : { x: 0, y: 0 };
+        if (tiltActive) {
+          writeCardHoverTilt(hoverTiltScratch, pointerNdc, prevHit, HOVER_MAX_TILT);
+        } else {
+          hoverTiltScratch.x = 0;
+          hoverTiltScratch.y = 0;
+        }
         const tiltLerp = reducedMotion ? 1 : lerpAlpha(delta, 10);
         card.hoverTilt.set(
-          THREE.MathUtils.lerp(card.hoverTilt.x, nextTilt.x, tiltLerp),
-          THREE.MathUtils.lerp(card.hoverTilt.y, nextTilt.y, tiltLerp),
+          THREE.MathUtils.lerp(card.hoverTilt.x, hoverTiltScratch.x, tiltLerp),
+          THREE.MathUtils.lerp(card.hoverTilt.y, hoverTiltScratch.y, tiltLerp),
         );
 
         if (activeDrag) {
@@ -1308,11 +1512,21 @@ export function createWorksOrbitCards({
           card.group.renderOrder = order;
           card.cardMesh.renderOrder = order;
           card.glassMesh.renderOrder = order - 1;
-          card.cardMaterial.color.set("#ffffff");
+          if (!card.cardMaterial.color.equals(WHITE_COLOR)) {
+            card.cardMaterial.color.copy(WHITE_COLOR);
+          }
           if (interactionEnabled)
             screenHits.set(
               card.work.slug,
-              buildScreenHit(camera, card.group, activeDrag.hit, card.githubHit, 2, order),
+              writeScreenHit(
+                camera,
+                card.group,
+                activeDrag.hit,
+                card.githubHit,
+                2,
+                order,
+                card.screenHitBuffers[screenHitParity],
+              ),
             );
           continue;
         }
@@ -1374,17 +1588,20 @@ export function createWorksOrbitCards({
         card.group.renderOrder = finalOrder;
         card.cardMesh.renderOrder = finalOrder;
         card.glassMesh.renderOrder = finalOrder - 1;
-        card.cardMaterial.color.set("#ffffff");
+        if (!card.cardMaterial.color.equals(WHITE_COLOR)) {
+          card.cardMaterial.color.copy(WHITE_COLOR);
+        }
         if (interactionEnabled) {
           screenHits.set(
             card.work.slug,
-            buildScreenHit(
+            writeScreenHit(
               camera,
               card.group,
               card.liveHit,
               card.githubHit,
               THREE.MathUtils.lerp(frameFrontness, 1, layoutProgress),
               finalOrder,
+              card.screenHitBuffers[screenHitParity],
             ),
           );
         }

@@ -204,14 +204,20 @@ describe("useArticleReading", () => {
       makeRect(900 - scrollContainer.scrollTop),
     );
     const scan = vi.spyOn(contentRoot, "querySelectorAll");
+    const firstHeadingRectSpy = vi.mocked(document.getElementById("first")!.getBoundingClientRect);
+    firstHeadingRectSpy.mockClear();
 
     for (const top of [100, 300, 500, 700, 850]) {
       scrollContainer.scrollTop = top;
       scrollContainer.dispatchEvent(new Event("scroll"));
     }
+    // Rapid scroll events within one frame must coalesce into a single rAF layout pass.
+    expect(firstHeadingRectSpy).not.toHaveBeenCalled();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     await nextTick();
 
     expect(wrapper.get("[data-testid='active-id']").text()).toBe("second");
+    expect(firstHeadingRectSpy.mock.calls.length).toBeLessThanOrEqual(2);
     expect(scan.mock.calls.length).toBeLessThanOrEqual(1);
 
     wrapper.unmount();

@@ -121,6 +121,12 @@ function installSceneMocks(
       scale = { setScalar: vi.fn() };
       add() {}
     },
+    Matrix4: class Matrix4 {
+      elements = new Array(16).fill(0);
+      set() {
+        return this;
+      }
+    },
     MathUtils: { degToRad: (value: number) => value },
     NormalBlending: 2,
     Raycaster: class Raycaster {
@@ -280,6 +286,7 @@ function installSceneMocks(
     isDesktopWorksOrbitMode: () => false,
     resolveScenePointerDownAction: () => "none",
     shouldRunSceneHoverRaycast: () => false,
+    shouldRunWorksHoverPick: () => false,
     shouldRaycastSceneGeometry: () => false,
     supportsWorksOrbitViewport: () => true,
   }));
@@ -410,9 +417,8 @@ describe("ThreeSceneCanvas lifecycle", () => {
     await flushPromises();
 
     expect(sceneState.hypercubeGroup?.visible).toBe(true);
-    expect(sceneState.mobiusGroup?.visible).toBe(false);
+    expect(sceneState.mobiusGroup).toBeNull();
     expect(sceneState.hypercubeSetOpacity).toHaveBeenLastCalledWith(0.14);
-    expect(sceneState.mobiusSetOpacity).toHaveBeenLastCalledWith(0);
 
     theme.value = "day";
     await nextTick();
@@ -427,12 +433,19 @@ describe("ThreeSceneCanvas lifecycle", () => {
 
   it("does not resume scene setup when unmounted while controls are loading", async () => {
     const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
-    installSceneMocks(controlsModule);
+    const { store } = installSceneMocks(controlsModule);
     const errorHandler = vi.fn();
     const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
     const wrapper = mount(ThreeSceneCanvas, {
       global: { config: { errorHandler } },
     });
+    await nextTick();
+
+    // First frame renders immediately without waiting for TrackballControls import.
+    expect(sceneState.render).toHaveBeenCalledTimes(1);
+
+    // Entering focus triggers lazy TrackballControls import; unmounting before resolve must stay clean.
+    store.isFocusing = true;
     await nextTick();
 
     wrapper.unmount();
@@ -511,13 +524,15 @@ describe("ThreeSceneCanvas lifecycle", () => {
 
   it("disposes controls created during an unmount triggered by their constructor", async () => {
     const controlsModule = deferred<{ TrackballControls: typeof MockTrackballControls }>();
-    installSceneMocks(controlsModule);
+    const { store } = installSceneMocks(controlsModule);
     const errorHandler = vi.fn();
     const ThreeSceneCanvas = (await import("@/components/scene/ThreeSceneCanvas.vue")).default;
     let wrapper: VueWrapper;
     wrapper = mount(ThreeSceneCanvas, {
       global: { config: { errorHandler } },
     });
+    await nextTick();
+    store.isFocusing = true;
     await nextTick();
     sceneState.onControlConstruct = () => wrapper.unmount();
 

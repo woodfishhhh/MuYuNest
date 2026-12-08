@@ -209,7 +209,8 @@ export function createHomeCardFlight(options: HomeCardFlightOptions) {
       (-f.rz * Math.PI) / 180,
       "XYZ",
     );
-    mesh.scale.setScalar(f.s * entry.zoom);
+    const sizeRatio = entry.width > 0 ? layout.cardWidth / entry.width : 1;
+    mesh.scale.setScalar(f.s * entry.zoom * sizeRatio);
     const frame = f.state === "vanishing" ? Math.min(29, Math.floor((f.vanishAge / 0.75) * 29)) : 0;
     entry.mask.offset.x = frame / 30;
     entry.vanish.enabled.value = f.state === "vanishing" ? 1 : 0;
@@ -304,12 +305,9 @@ export function createHomeCardFlight(options: HomeCardFlightOptions) {
     }
   }
 
-  function resize(width: number, height: number) {
-    layout = layoutFor(width, height);
-    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(height / (2 * PERSPECTIVE)));
-    camera.setViewOffset(width, height, 0, height / 2 - layout.perspectiveY, width, height);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
+  function rebuildGeometries() {
+    if (disposed) return;
+    let changed = false;
     for (const entry of entries) {
       if (entry.width === layout.cardWidth) continue;
       forgetResource(entry.mesh.geometry);
@@ -322,6 +320,28 @@ export function createHomeCardFlight(options: HomeCardFlightOptions) {
       );
       resources.push(entry.mesh.geometry);
       entry.vanish.size.value.set(entry.width, entry.height);
+      changed = true;
+    }
+    if (changed) syncEntries();
+  }
+
+  function resize(width: number, height: number, resizeOptions?: { deferGeometry?: boolean }) {
+    const safeWidth = Number.isFinite(width) ? Math.max(width, 1) : 1;
+    const safeHeight = Number.isFinite(height) ? Math.max(height, 1) : 1;
+    layout = layoutFor(safeWidth, safeHeight);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(safeHeight / (2 * PERSPECTIVE)));
+    camera.setViewOffset(
+      safeWidth,
+      safeHeight,
+      0,
+      safeHeight / 2 - layout.perspectiveY,
+      safeWidth,
+      safeHeight,
+    );
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    if (!resizeOptions?.deferGeometry) {
+      rebuildGeometries();
     }
     syncEntries();
   }
@@ -404,6 +424,7 @@ export function createHomeCardFlight(options: HomeCardFlightOptions) {
 
   return {
     resize,
+    syncGeometrySize: rebuildGeometries,
     setTheme,
     drag,
     release,

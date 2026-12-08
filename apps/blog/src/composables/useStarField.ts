@@ -80,18 +80,18 @@ export function useStarField(
   const geometry = new THREE.BufferGeometry();
   const starOpacity = new Float32Array(count).fill(1);
   const starSizes = new Float32Array(count).fill(1);
-  geometry.setAttribute(
-    "position",
-    new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage),
+  const positionAttribute = new THREE.BufferAttribute(positions, 3).setUsage(
+    THREE.DynamicDrawUsage,
   );
-  geometry.setAttribute(
-    "starOpacity",
-    new THREE.BufferAttribute(starOpacity, 1).setUsage(THREE.DynamicDrawUsage),
+  const opacityAttribute = new THREE.BufferAttribute(starOpacity, 1).setUsage(
+    THREE.DynamicDrawUsage,
   );
-  geometry.setAttribute(
-    "starSize",
-    new THREE.BufferAttribute(starSizes, 1).setUsage(THREE.DynamicDrawUsage),
+  const sizeAttribute = new THREE.BufferAttribute(starSizes, 1).setUsage(
+    THREE.DynamicDrawUsage,
   );
+  geometry.setAttribute("position", positionAttribute);
+  geometry.setAttribute("starOpacity", opacityAttribute);
+  geometry.setAttribute("starSize", sizeAttribute);
 
   const clusters = settings
     ? "count" in settings
@@ -166,18 +166,37 @@ export function useStarField(
           const array = clusters?.sourceFor((i - 2) / 3) ?? positions;
           array[i] = wrapStarZ(array[i]! + speed);
         }
-        geometry.attributes.position.needsUpdate = true;
+        if (clusters && "markSourceDirty" in clusters) {
+          clusters.markSourceDirty();
+        }
+        positionAttribute.clearUpdateRanges();
+        positionAttribute.needsUpdate = true;
         material.size = 0.05 + magnitude * 0.025;
       } else if (material.size !== 0.05) {
         material.size = 0.05;
       }
       if (view && clusters?.update(delta, collectActive, group, view, reducedMotion)) {
-        geometry.attributes.position.needsUpdate = true;
-        geometry.attributes.starOpacity.needsUpdate = true;
-        geometry.attributes.starSize.needsUpdate = true;
+        const dirtyCount =
+          "getDirtyCount" in clusters ? clusters.getDirtyCount() : count;
+        if (dirtyCount > 0) {
+          positionAttribute.clearUpdateRanges();
+          opacityAttribute.clearUpdateRanges();
+          sizeAttribute.clearUpdateRanges();
+          if (dirtyCount < count) {
+            positionAttribute.addUpdateRange(0, dirtyCount * 3);
+            opacityAttribute.addUpdateRange(0, dirtyCount);
+            sizeAttribute.addUpdateRange(0, dirtyCount);
+          }
+          positionAttribute.needsUpdate = true;
+          opacityAttribute.needsUpdate = true;
+          sizeAttribute.needsUpdate = true;
+        }
       }
     },
     dispose() {
+      if (clusters && "dispose" in clusters) {
+        clusters.dispose();
+      }
       geometry.dispose();
       material.dispose();
     },

@@ -18,6 +18,12 @@ interface CapsuleBody {
   width: number;
   height: number;
   skill: CapsuleSkill;
+  hasRenderedTransform: boolean;
+  lastX: number;
+  lastY: number;
+  lastAngle: number;
+  lastScale: number;
+  dirty: boolean;
 }
 
 interface SnapPreview {
@@ -36,9 +42,58 @@ type MatterMouseHandlers = Matter.Mouse & {
   mousewheel: EventListener;
 };
 
+export interface CapsuleTransformState {
+  initialized: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+}
+
+export interface CapsuleTransformNext {
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  linearSpeed: number;
+  angularSpeed: number;
+  isDragging?: boolean;
+  forceSync?: boolean;
+}
+
 const WALL_THICKNESS = 96;
 const STEP_MS = 1000 / 60;
 const SNAP_OPEN_DELAY_MS = 90;
+const SETTLED_LINEAR_SPEED = 0.08;
+const SETTLED_ANGULAR_SPEED = 0.004;
+const TRANSFORM_POSITION_EPS = 0.05;
+const TRANSFORM_ANGLE_EPS = 0.0005;
+const TRANSFORM_SCALE_EPS = 0.0005;
+
+export function shouldSyncCapsuleTransform(
+  prev: CapsuleTransformState,
+  next: CapsuleTransformNext,
+): boolean {
+  if (!prev.initialized || next.forceSync) return true;
+  const dx = Math.abs(next.x - prev.x);
+  const dy = Math.abs(next.y - prev.y);
+  const da = Math.abs(next.angle - prev.angle);
+  const ds = Math.abs(next.scale - prev.scale);
+  if (dx === 0 && dy === 0 && da === 0 && ds === 0) return false;
+  if (next.isDragging) return true;
+  const isSettled =
+    next.linearSpeed <= SETTLED_LINEAR_SPEED && next.angularSpeed <= SETTLED_ANGULAR_SPEED;
+  if (
+    isSettled &&
+    dx < TRANSFORM_POSITION_EPS &&
+    dy < TRANSFORM_POSITION_EPS &&
+    da < TRANSFORM_ANGLE_EPS &&
+    ds < TRANSFORM_SCALE_EPS
+  ) {
+    return false;
+  }
+  return true;
+}
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const prefersReducedMotion = () =>
   typeof window.matchMedia === "function" &&
@@ -116,7 +171,29 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
   let snapCandidate: CapsuleBody | null = null;
   let snapPreviewState: SnapPreview | null = null;
   let launchTimer: number | null = null;
+  const pendingTimers = new Set<number>();
 
+  const scheduleTimeout = (callback: () => void, delayMs: number): number => {
+    const id = window.setTimeout(() => {
+      pendingTimers.delete(id);
+      callback();
+    }, delayMs);
+    pendingTimers.add(id);
+    return id;
+  };
+  const cancelTimeout = (id: number | null) => {
+    if (id === null) return;
+    window.clearTimeout(id);
+    pendingTimers.delete(id);
+  };
+  const clearAllTimeouts = () => {
+    for (const id of pendingTimers) {
+      window.clearTimeout(id);
+    }
+    pendingTimers.clear();
+    launchTimer = null;
+    resizeTimer = null;
+  };
   const stopAnimation = () => {
     if (animationFrameId !== null) {
       cancelAnimationFrame(animationFrameId);
@@ -124,10 +201,8 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
     }
   };
   const clearLaunchTimer = () => {
-    if (launchTimer !== null) {
-      window.clearTimeout(launchTimer);
-      launchTimer = null;
-    }
+    cancelTimeout(launchTimer);
+    launchTimer = null;
   };
   const setDropzoneVisible = (visible: boolean) => {
     dropzoneEl?.classList.toggle("is-dropzone-visible", visible);
@@ -202,16 +277,49 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
     };
   }
 
-  function syncBodies() {
+  function syncBodies(forceAll = false) {
     for (const c of capsuleBodies) {
       const dragged = c.body === draggingBody;
       const preview = dragged && c === snapCandidate ? snapPreviewState : null;
-      const angle = dragged && preview?.shouldSnap ? 0 : c.body.angle;
-      const scale =
-        preview?.shouldSnap && preview.proximity > 0
-          ? ` scale(${1 + preview.proximity * 0.012})`
-          : "";
-      c.element.style.transform = `translate(${c.body.position.x - c.width / 2}px, ${c.body.position.y - c.height / 2}px) rotate(${angle}rad)${scale}`;
+      const nextX = c.body.position.x - c.width / 2;
+      const nextY = c.body.position.y - c.height / 2;
+      const nextAngle = dragged && preview?.shouldSnap ? 0 : c.body.angle;
+      const nextScale =
+        preview?.shouldSnap && preview.proximity > 0 ? 1 + preview.proximity * 0.012 : 1;
+      const vx = c.body.velocity?.x ?? 0;
+      const vy = c.body.velocity?.y ?? 0;
+      const linearSpeed = Math.hypot(vx, vy);
+      const angularSpeed = Math.abs(c.body.angularVelocity ?? 0);
+
+      const shouldSync = shouldSyncCapsuleTransform(
+        {
+          initialized: c.hasRenderedTransform,
+          x: c.lastX,
+          y: c.lastY,
+          angle: c.lastAngle,
+          scale: c.lastScale,
+        },
+        {
+          x: nextX,
+          y: nextY,
+          angle: nextAngle,
+          scale: nextScale,
+          linearSpeed,
+          angularSpeed,
+          isDragging: dragged,
+          forceSync: forceAll || c.dirty,
+        },
+      );
+      if (!shouldSync) continue;
+
+      const scaleSuffix = nextScale !== 1 ? ` scale(${nextScale})` : "";
+      c.element.style.transform = `translate(${nextX}px, ${nextY}px) rotate(${nextAngle}rad)${scaleSuffix}`;
+      c.hasRenderedTransform = true;
+      c.lastX = nextX;
+      c.lastY = nextY;
+      c.lastAngle = nextAngle;
+      c.lastScale = nextScale;
+      c.dirty = false;
     }
   }
 
@@ -227,6 +335,7 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
   function releaseCapsule(c: CapsuleBody, impulse = true) {
     if (c.released) return;
     c.released = true;
+    c.dirty = true;
     Matter.Body.setStatic(c.body, false);
     c.element.removeAttribute("data-author-fixed");
     c.element.classList.add("is-released");
@@ -237,16 +346,12 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
 
   function cleanup() {
     stopAnimation();
-    clearLaunchTimer();
+    clearAllTimeouts();
     clearSnapState();
     setDropzoneVisible(false);
     if (windowResizeHandler) {
       window.removeEventListener("resize", windowResizeHandler);
       windowResizeHandler = null;
-    }
-    if (resizeTimer !== null) {
-      window.clearTimeout(resizeTimer);
-      resizeTimer = null;
     }
     if (agitationTimer !== null) {
       window.clearInterval(agitationTimer);
@@ -456,6 +561,12 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
           color: "",
           officialUrl: "",
         },
+        hasRenderedTransform: false,
+        lastX: 0,
+        lastY: 0,
+        lastAngle: 0,
+        lastScale: 1,
+        dirty: true,
       };
       bodyToCapsule.set(body, entry);
       return entry;
@@ -471,6 +582,8 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       for (const pair of event.pairs) {
         const a = bodyToCapsule.get(pair.bodyA);
         const b = bodyToCapsule.get(pair.bodyB);
+        if (a) a.dirty = true;
+        if (b) b.dirty = true;
         if (!a || !b) continue;
         if (a.initiallyStatic && !a.released && !b.initiallyStatic) releaseCapsule(a);
         if (b.initiallyStatic && !b.released && !a.initiallyStatic) releaseCapsule(b);
@@ -483,6 +596,7 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       const released = capsuleBodies.filter((c) => c.released);
       for (let i = 0; i < Math.min(2, released.length); i++) {
         const c = released[Math.floor(Math.random() * released.length)]!;
+        c.dirty = true;
         Matter.Body.applyForce(c.body, c.body.position, {
           x: (Math.random() - 0.5) * 0.006,
           y: -0.002 - Math.random() * 0.003,
@@ -496,8 +610,10 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       clearSnapState();
       suppressNextClick = true;
       draggingBody = body;
+      const draggedCapsule = bodyToCapsule.get(body);
+      if (draggedCapsule) draggedCapsule.dirty = true;
       cachedDropzone = measureDropzone();
-      setDropzoneVisible(bodyToCapsule.has(body));
+      setDropzoneVisible(Boolean(draggedCapsule));
       setDraggingState(body, true);
     });
 
@@ -509,6 +625,7 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       snapPreviewState = null;
       cachedDropzone = null;
       setDraggingState(body, false);
+      if (dragged) dragged.dirty = true;
 
       if (dragged && preview?.shouldSnap) {
         Matter.Body.setPosition(body, { x: preview.targetX, y: preview.targetY });
@@ -516,9 +633,9 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
         Matter.Body.setAngle(body, 0);
         Matter.Body.setAngularVelocity(body, 0);
         setSnapState(dragged, true);
-        syncBodies();
+        syncBodies(true);
         clearLaunchTimer();
-        launchTimer = window.setTimeout(() => {
+        launchTimer = scheduleTimeout(() => {
           if (dragged.skill.officialUrl)
             window.open(dragged.skill.officialUrl, "_blank", "noopener,noreferrer");
           clearSnapState();
@@ -529,26 +646,29 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
         clearSnapState();
         setDropzoneVisible(false);
       }
-      window.setTimeout(() => {
+      scheduleTimeout(() => {
         suppressNextClick = false;
       }, 120);
     });
 
     Matter.Events.on(mouseConstraint, "mouseup", () => {
-      window.setTimeout(() => {
+      scheduleTimeout(() => {
         suppressNextClick = false;
       }, 120);
     });
 
     windowResizeHandler = () => {
-      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => {
+      if (draggingBody) {
+        cachedDropzone = measureDropzone();
+      }
+      cancelTimeout(resizeTimer);
+      resizeTimer = scheduleTimeout(() => {
         resizeTimer = null;
         if (sceneRef.value) buildWorld(sceneRef.value);
       }, 200);
     };
     window.addEventListener("resize", windowResizeHandler);
-    syncBodies();
+    syncBodies(true);
     animationFrameId = requestAnimationFrame(tick);
   }
 
@@ -559,17 +679,20 @@ export function useMatterCapsules({ active, sceneRef, skills }: UseMatterCapsule
       releaseCapsule(target);
       return;
     }
+    target.dirty = true;
     Matter.Body.setVelocity(target.body, {
       x: (Math.random() - 0.5) * 9,
       y: -5.2 - Math.random() * 2.1,
     });
     Matter.Body.setAngularVelocity(target.body, (Math.random() - 0.5) * 0.28);
     for (const c of capsuleBodies) {
-      if (c !== target)
+      if (c !== target) {
+        c.dirty = true;
         Matter.Body.applyForce(c.body, c.body.position, {
           x: (Math.random() - 0.5) * 0.018,
           y: -0.004 - Math.random() * 0.008,
         });
+      }
     }
   }
 

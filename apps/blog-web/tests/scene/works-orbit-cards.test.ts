@@ -833,7 +833,7 @@ describe("createWorksOrbitCardFrame", () => {
     cards.dispose();
   });
 
-  it("captures the base framebuffer at the active drawing-buffer resolution", () => {
+  it("captures the base backdrop into a half-resolution FBO synced with drawing-buffer resizes", () => {
     const cards = createWorksOrbitCards({ theme: "night", works });
     const glassMeshes = (cards.group.children as THREE.Group[]).map(
       (cardGroup) =>
@@ -843,55 +843,81 @@ describe("createWorksOrbitCardFrame", () => {
         >,
     );
     const glassMesh = glassMeshes[0];
-    const copyFramebufferToTexture = vi.fn();
-    const initialBackdrop = glassMesh?.material.uniforms.uBackdrop.value as THREE.FramebufferTexture;
-    const disposeInitialBackdrop = vi.spyOn(initialBackdrop, "dispose");
+    const renderCalls: Array<{ target: THREE.WebGLRenderTarget | null; width: number; height: number }> = [];
+    let currentTarget: THREE.WebGLRenderTarget | null = null;
     const drawingBufferSize = new THREE.Vector2(2880, 1800);
+    const mockScene = new THREE.Scene();
+    const mockCamera = createCamera();
     const renderer = {
-      copyFramebufferToTexture,
+      autoClear: true,
+      clear: vi.fn(),
       getDrawingBufferSize: (target: THREE.Vector2) => target.copy(drawingBufferSize),
+      getRenderTarget: () => currentTarget,
+      render: vi.fn(() => {
+        renderCalls.push({
+          target: currentTarget,
+          width: currentTarget?.width ?? 0,
+          height: currentTarget?.height ?? 0,
+        });
+      }),
+      setRenderTarget: vi.fn((target: THREE.WebGLRenderTarget | null) => {
+        currentTarget = target;
+      }),
     } as unknown as THREE.WebGLRenderer;
 
-    cards.captureBackdrop(renderer);
+    cards.captureBackdrop(renderer, mockScene, mockCamera);
 
-    expect(copyFramebufferToTexture).toHaveBeenCalledTimes(1);
-    expect(disposeInitialBackdrop).toHaveBeenCalledTimes(1);
-    const fullSizeBackdrop = glassMesh?.material.uniforms.uBackdrop.value as THREE.FramebufferTexture;
-    expect(fullSizeBackdrop).not.toBe(initialBackdrop);
+    expect(renderCalls).toHaveLength(1);
+    expect(renderCalls[0]).toEqual(expect.objectContaining({ width: 1440, height: 900 }));
+    expect(currentTarget).toBeNull();
+    expect(renderer.autoClear).toBe(true);
+    const halfResBackdrop = glassMesh?.material.uniforms.uBackdrop.value as THREE.Texture;
     expect(
-      glassMeshes.every((mesh) => mesh.material.uniforms.uBackdrop.value === fullSizeBackdrop),
+      glassMeshes.every((mesh) => mesh.material.uniforms.uBackdrop.value === halfResBackdrop),
     ).toBe(true);
-    expect(fullSizeBackdrop).toEqual(
+    expect(halfResBackdrop).toEqual(
       expect.objectContaining({
-        image: expect.objectContaining({ height: 1800, width: 2880 }),
+        image: expect.objectContaining({ height: 900, width: 1440 }),
       }),
     );
     expect(glassMesh?.material.uniforms.uResolution.value).toEqual(
       expect.objectContaining({ x: 2880, y: 1800 }),
     );
 
-    cards.captureBackdrop(renderer);
-    expect(glassMesh?.material.uniforms.uBackdrop.value).toBe(fullSizeBackdrop);
+    cards.captureBackdrop(renderer, mockScene, mockCamera);
+    expect(glassMesh?.material.uniforms.uBackdrop.value).toBe(halfResBackdrop);
 
-    const disposeFullSizeBackdrop = vi.spyOn(fullSizeBackdrop, "dispose");
     drawingBufferSize.set(1920, 1080);
-    cards.captureBackdrop(renderer);
+    cards.captureBackdrop(renderer, mockScene, mockCamera);
 
-    expect(disposeFullSizeBackdrop).toHaveBeenCalledTimes(1);
-    const resizedBackdrop = glassMesh?.material.uniforms.uBackdrop.value as THREE.FramebufferTexture;
-    expect(resizedBackdrop).toEqual(
+    expect(renderCalls).toHaveLength(3);
+    expect(renderCalls[2]).toEqual(expect.objectContaining({ width: 960, height: 540 }));
+    expect(halfResBackdrop).toEqual(
       expect.objectContaining({
-        image: expect.objectContaining({ height: 1080, width: 1920 }),
+        image: expect.objectContaining({ height: 540, width: 960 }),
       }),
     );
-    expect(glassMeshes.every((mesh) => mesh.material.uniforms.uBackdrop.value === resizedBackdrop)).toBe(
+    expect(glassMesh?.material.uniforms.uResolution.value).toEqual(
+      expect.objectContaining({ x: 1920, y: 1080 }),
+    );
+
+    const hitMeshes = (cards.group.children as THREE.Group[]).flatMap((cardGroup) =>
+      cardGroup.children.filter(
+        (child) =>
+          !child.name.startsWith("work-card-content-") && !child.name.startsWith("work-card-glass-"),
+      ),
+    ) as THREE.Mesh[];
+    expect(hitMeshes).toHaveLength(works.length * 2);
+    expect(hitMeshes.every((mesh) => mesh.layers.mask === 1 << WORKS_ORBIT_CARD_RENDER_LAYER)).toBe(
       true,
     );
-    expect(copyFramebufferToTexture).toHaveBeenCalledTimes(3);
+    expect(
+      hitMeshes.every((mesh) => !(mesh.material as THREE.MeshBasicMaterial).visible),
+    ).toBe(true);
 
-    const disposeResizedBackdrop = vi.spyOn(resizedBackdrop, "dispose");
+    const disposeTargetSpy = vi.spyOn(renderCalls[0]!.target!, "dispose");
     cards.dispose();
-    expect(disposeResizedBackdrop).toHaveBeenCalledTimes(1);
+    expect(disposeTargetSpy).toHaveBeenCalledTimes(1);
   });
 
   it("keeps card material opacity at full strength during orbit updates", () => {

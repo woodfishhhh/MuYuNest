@@ -26,6 +26,7 @@ export function useArticleReading(options: UseArticleReadingOptions) {
   let pendingJumpTimer: ReturnType<typeof setTimeout> | null = null;
   let appliedHash = "";
   let initialFrame = 0;
+  let scrollFrame: number | null = null;
   let headingCache: {
     contentRoot: HTMLElement | null;
     headings: HTMLElement[];
@@ -116,6 +117,21 @@ export function useArticleReading(options: UseArticleReadingOptions) {
       finishPendingJump();
     }
     updateActiveHeadingFromLayout();
+  }
+
+  function cancelScheduledScrollUpdate() {
+    if (scrollFrame !== null) {
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = null;
+    }
+  }
+
+  function scheduleReadProgressUpdate() {
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      updateReadProgress();
+    });
   }
 
   function setupHeadingObserver() {
@@ -242,9 +258,10 @@ export function useArticleReading(options: UseArticleReadingOptions) {
     () => options.scrollContainer.value,
     (container) => {
       if (boundContainer !== container) {
-        boundContainer?.removeEventListener("scroll", updateReadProgress);
+        cancelScheduledScrollUpdate();
+        boundContainer?.removeEventListener("scroll", scheduleReadProgressUpdate);
         boundContainer = container ?? null;
-        boundContainer?.addEventListener("scroll", updateReadProgress, { passive: true });
+        boundContainer?.addEventListener("scroll", scheduleReadProgressUpdate, { passive: true });
         updateReadProgress();
       }
       void refresh();
@@ -272,9 +289,10 @@ export function useArticleReading(options: UseArticleReadingOptions) {
 
   onBeforeUnmount(() => {
     cancelAnimationFrame(initialFrame);
+    cancelScheduledScrollUpdate();
     window.removeEventListener("hashchange", restoreHash);
     window.removeEventListener("popstate", restoreHash);
-    boundContainer?.removeEventListener("scroll", updateReadProgress);
+    boundContainer?.removeEventListener("scroll", scheduleReadProgressUpdate);
     clearJumpTimer();
     observer?.disconnect();
     observer = null;
