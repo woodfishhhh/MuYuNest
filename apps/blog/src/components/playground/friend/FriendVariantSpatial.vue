@@ -25,8 +25,14 @@ let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
 let lastWheelTime = 0;
 let activePointerId: number | null = null;
 let dragStartX: number | null = null;
+let dragCaptured = false;
 let dragConsumed = false;
 let suppressNextClick = false;
+let stageCaptureEl: HTMLElement | null = null;
+let windowDragCleanupAttached = false;
+
+const DRAG_CAPTURE_DEADZONE_PX = 8;
+const DRAG_STEP_THRESHOLD_PX = 48;
 
 watch(
   overviewOpen,
@@ -133,28 +139,52 @@ function clearSuppressClickTimer() {
   }
 }
 
+function onWindowPointerEnd(event: PointerEvent) {
+  resetDragState(event);
+}
+
+function attachWindowDragCleanup() {
+  if (windowDragCleanupAttached || typeof window === "undefined") return;
+  windowDragCleanupAttached = true;
+  window.addEventListener("pointerup", onWindowPointerEnd);
+  window.addEventListener("pointercancel", onWindowPointerEnd);
+}
+
+function detachWindowDragCleanup() {
+  if (!windowDragCleanupAttached || typeof window === "undefined") return;
+  windowDragCleanupAttached = false;
+  window.removeEventListener("pointerup", onWindowPointerEnd);
+  window.removeEventListener("pointercancel", onWindowPointerEnd);
+}
+
 function onPointerDown(event: PointerEvent) {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   if ((event.target as HTMLElement | null)?.closest("a, button")) return;
   clearSuppressClickTimer();
   activePointerId = event.pointerId;
   dragStartX = event.clientX;
+  dragCaptured = false;
   dragConsumed = false;
   suppressNextClick = false;
-  const stage = event.currentTarget as HTMLElement | null;
-  if (stage?.setPointerCapture) {
-    try {
-      stage.setPointerCapture(event.pointerId);
-    } catch {
-      // Pointer capture may be unavailable in synthetic environments
-    }
-  }
+  stageCaptureEl = event.currentTarget as HTMLElement | null;
+  attachWindowDragCleanup();
 }
 
 function onPointerMove(event: PointerEvent) {
   if (activePointerId !== event.pointerId || dragStartX === null || dragConsumed) return;
   const dx = event.clientX - dragStartX;
-  if (Math.abs(dx) >= 48) {
+  if (!dragCaptured && Math.abs(dx) >= DRAG_CAPTURE_DEADZONE_PX) {
+    dragCaptured = true;
+    const stage = (event.currentTarget as HTMLElement | null) ?? stageCaptureEl;
+    if (stage?.setPointerCapture) {
+      try {
+        stage.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture may be unavailable in synthetic environments
+      }
+    }
+  }
+  if (Math.abs(dx) >= DRAG_STEP_THRESHOLD_PX) {
     dragConsumed = true;
     suppressNextClick = true;
     step(dx < 0 ? 1 : -1);
@@ -163,8 +193,9 @@ function onPointerMove(event: PointerEvent) {
 
 function resetDragState(event?: PointerEvent) {
   if (event && activePointerId !== null && event.pointerId !== activePointerId) return;
-  if (event && activePointerId !== null) {
-    const stage = event.currentTarget as HTMLElement | null;
+  detachWindowDragCleanup();
+  if (dragCaptured && activePointerId !== null) {
+    const stage = stageCaptureEl ?? (event?.currentTarget as HTMLElement | null);
     if (stage?.releasePointerCapture) {
       try {
         if (stage.hasPointerCapture?.(activePointerId)) {
@@ -178,7 +209,9 @@ function resetDragState(event?: PointerEvent) {
   const hadConsumed = dragConsumed;
   activePointerId = null;
   dragStartX = null;
+  dragCaptured = false;
   dragConsumed = false;
+  stageCaptureEl = null;
   if (hadConsumed) {
     clearSuppressClickTimer();
     suppressClickTimer = setTimeout(() => {
@@ -259,12 +292,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("resize", updateViewport);
   window.removeEventListener("keydown", onKeydown);
+  detachWindowDragCleanup();
   if (copyTimer) clearTimeout(copyTimer);
   clearSuppressClickTimer();
   activePointerId = null;
   dragStartX = null;
+  dragCaptured = false;
   dragConsumed = false;
   suppressNextClick = false;
+  stageCaptureEl = null;
   emit("update:overlayOpen", false);
 });
 </script>
@@ -619,6 +655,7 @@ onBeforeUnmount(() => {
   height: 100%;
   perspective: 1400px;
   transform-style: preserve-3d;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -626,6 +663,7 @@ onBeforeUnmount(() => {
 
 .deck__card {
   position: absolute;
+  pointer-events: auto;
   width: min(376px, calc(100vw - 56px));
   min-height: 394px;
   padding: 26px 26px 24px;
