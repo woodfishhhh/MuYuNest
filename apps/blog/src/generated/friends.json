@@ -185,5 +185,12 @@
     "avatar": "https://carrykit.top/icon.png",
     "descr": "CarryKit个人作品集与分享站",
     "className": "友情链接"
+  },
+  {
+    "name": "gulfcode",
+    "link": "https://gulfcode.cn/",
+    "avatar": "https://gulfcode.cn/avatar.png",
+    "descr": "金拱门大中华区总代理商",
+    "className": "友情链接"
   }
 ]
