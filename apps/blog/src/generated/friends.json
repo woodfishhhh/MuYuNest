@@ -163,7 +163,8 @@
     "link": "https://720info.top",
     "avatar": "https://s41.ax1x.com/2026/08/03/pm5dNl9.jpg",
     "descr": "用代码解决问题，用文字收藏平凡日子",
-    "className": "友情链接"
+    "className": "友情链接",
+    "offline": true
   },
   {
     "name": "North_Cedar's notes",
